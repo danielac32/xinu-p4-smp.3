@@ -1,0 +1,7 @@
+z
+[fat] volume mounted: 122138624 blocks of 512 B (59638 MiB)
+[gpio] ready
+[i2c] ready
+[touch] FT6336 en 0x38
+[power] AXP2101 ida (ip 12)
+[boot] WiFi SSID=(desconocido) IP=sin red

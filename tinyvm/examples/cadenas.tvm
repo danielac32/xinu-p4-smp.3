@@ -1,0 +1,50 @@
+# Cadenas: comparacion por contenido, indexado y codigos de caracter
+#
+# Uso: ./tvm cadenas.bc
+
+var usuario = "admin"
+var clave   = "admin"
+
+# '== escribe' compara por CONTENIDO, no por puntero
+if usuario == clave {
+    print "Acceso concedido (cadenas iguales)"
+} else {
+    print "Acceso denegado"
+}
+
+if usuario != "root" {
+    print "No es un usuario root"
+}
+
+# clasificar el primer caracter
+var letra = usuario[0]
+print "Primer caracter de '", usuario, "' es (codigo) ", letra
+
+if letra == 97 {
+    print "(es una 'a', ASCII 97)"
+}
+
+if letra + 1 == 98 {
+    print "y el siguiente es 'b'"
+}
+
+# contar vocales con indexado
+var frase = "tinyvm"
+var vocales = 0
+var j = 0
+while j < len(frase) {
+    var c = frase[j]
+    if c == 97 || c == 101 || c == 105 || c == 111 || c == 117 {
+        vocales = vocales + 1
+    }
+    j = j + 1
+}
+print "Vocales en '", frase, "': ", vocales
+
+# cadena vacia y concatenacion
+var vacio = ""
+if vacio == "" {
+    print "La cadena vacia se compara bien"
+}
+var frase2 = "tiny" + "vm" + "!"
+print "Concatenacion: ", frase2

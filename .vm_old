@@ -1,0 +1,244 @@
+/* ---- Gestion de servicios desde un script TinyVM --------------------- */
+/* Un script puede arrancar/parar los servidores del kernel sin tocar main.c:
+ *   service_start("sshd"); service_start("httpd");
+ *   service_stop("sshd"); service_list();
+ */
+static void hf_service_start(VM *vm, int argc, const int32_t *args,
+                             const int *types)
+{
+    int rc = SYSERR;
+
+    if (argc < 1 || types[0] != T_STR)
+    {
+        vm_push(vm, T_NUM, 1);
+        return;
+    }
+    const char *name = ((StrObj *)args[0])->data;
+    char *argv[] = { (char *)"", NULL };
+
+    if (0 == strcmp(name, "ssh") || 0 == strcmp(name, "sshd"))
+    {
+        argv[0] = (char *)"sshd";        rc = xsh_sshd(1, argv);
+    }
+    else if (0 == strcmp(name, "telnet") || 0 == strcmp(name, "telnetd"))
+    {
+        argv[0] = (char *)"telnetserver"; rc = xsh_telnetserver(1, argv);
+    }
+    else if (0 == strcmp(name, "http") || 0 == strcmp(name, "httpd"))
+    {
+        argv[0] = (char *)"httpd";       rc = xsh_httpd(1, argv);
+    }
+    else if (0 == strcmp(name, "udp") || 0 == strcmp(name, "udpserver"))
+    {
+        argv[0] = (char *)"udpserver";   rc = xsh_udpserver(1, argv);
+    }
+    else if (0 == strcmp(name, "seguridad") || 0 == strcmp(name, "pir"))
+    {
+        static int seg_tid = SYSERR;
+        if (seg_tid == SYSERR)
+        {
+            seg_tid = (int)create_on(1, (void *)seguridadUdpServer, 12288,
+                                     INITPRIO, "seguridad", 2,
+                                     getdev("ETH0"), SEG_UDP_PORT);
+            if (seg_tid != SYSERR)
+                ready(seg_tid, RESCHED_YES);
+        }
+        rc = (seg_tid == SYSERR) ? SYSERR : OK;
+    }
+    vm_push(vm, T_NUM, (rc == OK) ? 0 : 1);
+}
+
+static void hf_service_stop(VM *vm, int argc, const int32_t *args,
+                             const int *types)
+{
+    int rc = SYSERR;
+
+    if (argc < 1 || types[0] != T_STR)
+    {
+        vm_push(vm, T_NUM, 1);
+        return;
+    }
+    const char *name = ((StrObj *)args[0])->data;
+    char *argv[] = { (char *)"", (char *)"-h", NULL };
+
+    if (0 == strcmp(name, "ssh") || 0 == strcmp(name, "sshd"))
+    {
+        argv[0] = (char *)"sshd";        rc = xsh_sshd(2, argv);
+    }
+    else if (0 == strcmp(name, "telnet") || 0 == strcmp(name, "telnetd"))
+    {
+        argv[0] = (char *)"telnetserver"; rc = xsh_telnetserver(2, argv);
+    }
+    else if (0 == strcmp(name, "http") || 0 == strcmp(name, "httpd"))
+    {
+        argv[0] = (char *)"httpd";       rc = xsh_httpd(2, argv);
+    }
+    else if (0 == strcmp(name, "udp") || 0 == strcmp(name, "udpserver"))
+    {
+        argv[0] = (char *)"udpserver";   rc = xsh_udpserver(2, argv);
+    }
+    vm_push(vm, T_NUM, (rc == OK) ? 0 : 1);
+}
+
+static void hf_service_list(VM *vm, int argc, const int32_t *args,
+                             const int *types)
+{
+    static const char *names[] = { "sshd", "telnetd", "httpd", "udpserver" };
+    int i;
+    (void)argc; (void)args; (void)types;
+
+    printf("Servidores disponibles:\\n");
+    for (i = 0; i < 4; i++)
+    {
+        int found = 0;
+        int t;
+
+        for (t = 0; t < NTHREAD; t++)
+        {
+            if (thrtab[t].state == THRFREE)
+                continue;
+            if ((0 == strncmp(thrtab[t].name, names[i], 4)) ||
+                (0 == strcmp(names[i], "sshd") &&
+                 0 == strncmp(thrtab[t].name, "sshServ", 7)))
+            {
+                found = 1;
+                break;
+            }
+        }
+        printf("  %-10s %s\\n", names[i], found ? "ACTIVO" : "parado");
+    }
+    vm_push(vm, T_NUM, 0);
+}
+
+/* ---- Orquestacion de procesos desde TinyVM -------------------------- */
+/* Registro nombre -> funcion.  El script decide QUIEN se arranca y en que
+ * orden; aqui solo se traduce el nombre a una hebra. */
+struct tvm_proc
+{
+    const char *name;
+    thread (*fn)(void);
+    unsigned int stack;
+    int core;
+};
+
+static thread tvm_boot_thunk(void)    { return bootTask(); }
+static thread tvm_shell_thunk(void)   { return shell(CONSOLE, CONSOLE, CONSOLE); }
+static thread tvm_wifiwatch_thunk(void) { return wifiWatchTask(); }
+static thread tvm_netboot_thunk(void) { return netBootTask(); }
+static thread tvm_ui_thunk(void)      { return ui_dashboard_task(); }
+
+static const struct tvm_proc TVM_PROCS[] = {
+    { "boot",    tvm_boot_thunk,    16 * 1024,    1 },
+    { "shell",     tvm_shell_thunk,     INITSTK,      0 },
+    { "wifiwatch", tvm_wifiwatch_thunk, 8192,         1 },
+    { "netboot", tvm_netboot_thunk, 16 * 1024,    1 },
+    { "ui-dash", tvm_ui_thunk,      64 * 1024,    1 },
+};
+#define TVM_NPROC ((int)(sizeof(TVM_PROCS) / sizeof(TVM_PROCS[0])))
+static int tvm_proc_tid[TVM_NPROC];      /* 0 = no arrancado */
+
+static int tvm_find_proc(const char *name)
+{
+    int i;
+    for (i = 0; i < TVM_NPROC; i++)
+        if (0 == strcmp(TVM_PROCS[i].name, name))
+            return i;
+    return -1;
+}
+
+static void hf_task_start(VM *vm, int argc, const int32_t *args,
+                           const int *types)
+{
+    int idx;
+    tid_typ tid;
+
+    if (argc < 1 || types[0] != T_STR)
+    {
+        vm_push(vm, T_NUM, 1);
+        return;
+    }
+    idx = tvm_find_proc(((StrObj *)args[0])->data);
+    if (idx < 0)
+    {
+        fprintf(stderr, "task_start: proceso desconocido\\n");
+        vm_push(vm, T_NUM, 1);
+        return;
+    }
+    if (tvm_proc_tid[idx] != 0)          /* idempotente */
+    {
+        vm_push(vm, T_NUM, 0);
+        return;
+    }
+
+    tid = create_on(TVM_PROCS[idx].core, (void *)TVM_PROCS[idx].fn,
+                    TVM_PROCS[idx].stack, INITPRIO, TVM_PROCS[idx].name, 0);
+    if (SYSERR == (int)tid)
+    {
+        fprintf(stderr, "task_start: no se pudo crear %s\\n",
+                TVM_PROCS[idx].name);
+        vm_push(vm, T_NUM, 1);
+        return;
+    }
+    tvm_proc_tid[idx] = (int)tid;
+    ready(tid, RESCHED_YES);
+    vm_push(vm, T_NUM, 0);
+}
+
+/* Equivalente a launch() de main.c: crear, ready y esperar a que termine.
+ * Es la misma semantica que tenia el main.c original. */
+static void hf_task_launch(VM *vm, int argc, const int32_t *args,
+                            const int *types)
+{
+    int idx;
+    tid_typ tid;
+
+    if (argc < 1 || types[0] != T_STR)
+    {
+        vm_push(vm, T_NUM, 1);
+        return;
+    }
+    idx = tvm_find_proc(((StrObj *)args[0])->data);
+    if (idx < 0)
+    {
+        fprintf(stderr, "task_launch: proceso desconocido\\n");
+        vm_push(vm, T_NUM, 1);
+        return;
+    }
+
+    tid = create_on(TVM_PROCS[idx].core, (void *)TVM_PROCS[idx].fn,
+                    TVM_PROCS[idx].stack, INITPRIO, TVM_PROCS[idx].name, 0);
+    if (SYSERR == (int)tid)
+    {
+        fprintf(stderr, "task_launch: no se pudo crear %s\\n",
+                TVM_PROCS[idx].name);
+        vm_push(vm, T_NUM, 1);
+        return;
+    }
+    ready(tid, RESCHED_YES);
+    while (receive() != (int)tid)
+        ;
+    vm_push(vm, T_NUM, 0);
+}
+
+static void hf_task_wait(VM *vm, int argc, const int32_t *args,
+                          const int *types)
+{
+    int idx;
+
+    if (argc < 1 || types[0] != T_STR)
+    {
+        vm_push(vm, T_NUM, 1);
+        return;
+    }
+    idx = tvm_find_proc(((StrObj *)args[0])->data);
+    if (idx < 0 || tvm_proc_tid[idx] == 0)
+    {
+        vm_push(vm, T_NUM, 1);
+        return;
+    }
+    while (receive() != tvm_proc_tid[idx])
+        ;
+    tvm_proc_tid[idx] = 0;
+    vm_push(vm, T_NUM, 0);
+}
+

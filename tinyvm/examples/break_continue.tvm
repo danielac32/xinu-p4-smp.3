@@ -1,0 +1,37 @@
+# break y continue
+# break sale del bucle; continue salta a la siguiente iteracion.
+#
+# Uso: ./tvm break_continue.bc
+
+print "=== while con continue/break ==="
+var i = 0
+var cont = 0
+while i < 10 {
+    i = i + 1
+    if i == 3 { continue }   # se salta el 3
+    if i == 8 { break }      # corta en el 8
+    print "  ", i
+    cont = cont + 1
+}
+print "El bucle salio con i = ", i
+
+print "=== for con continue/break ==="
+for j = 0:10 {
+    if j == 2 { continue }
+    if j == 7 { break }
+    print "  j = ", j
+}
+
+print "=== break en bucle anidado (solo rompe el interno) ==="
+var a = 0
+while a < 3 {
+    var b = 0
+    while b < 5 {
+        b = b + 1
+        if b == 2 { break }
+        print "  a=", a, " b=", b
+    }
+    a = a + 1
+}
+
+print "Listo."

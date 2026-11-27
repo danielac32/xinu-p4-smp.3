@@ -1,0 +1,43 @@
+# Control de un LED/alarma por temperatura (util en ESP32)
+# Lee la temperatura, la compara con un umbral y actua.
+#
+# Uso: ./tvm control_temp.bc <umbral>
+#   umbral : temperatura que enciende el LED (default 25)
+
+# --- configuracion ---
+var umbral = 25
+if argc() >= 1 {
+    umbral = atoi(arg(0))
+}
+var pin_led = 13
+var pin_ventilador = 12
+
+print "=== Control de temperatura (umbral ", umbral, " C) ==="
+
+# --- toma de lecturas y actuacion ---
+var i = 0
+var sobre_umbral = 0
+while i < 5 {
+    var t = temp_pin(4)
+    print "Lectura ", i, ": ", t, " C"
+
+    if t > umbral {
+        print "  -> ENCENDER LED pin ", pin_led
+        gpio_write(pin_led, 1)
+        sobre_umbral = sobre_umbral + 1
+    } else {
+        print "  -> APAGAR LED pin ", pin_led
+        gpio_write(pin_led, 0)
+    }
+    i = i + 1
+}
+
+# --- resumen ---
+print "Vez que supero el umbral: ", sobre_umbral, " de 5"
+if sobre_umbral > 0 {
+    print "(AVISO) temperatura alta la mayor parte del tiempo"
+    blink(pin_ventilador, 300)
+} else {
+    print "(ok) temperatura siempre bajo el umbral"
+}
+print "Control finalizado."

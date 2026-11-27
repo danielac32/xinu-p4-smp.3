@@ -1,0 +1,4 @@
+name=Flappy
+exec=/apps/flappy/app.elf
+icon=S:/apps/flappy/icon.jpg
+color=0x34DF

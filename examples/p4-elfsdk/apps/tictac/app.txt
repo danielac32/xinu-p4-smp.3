@@ -1,0 +1,3 @@
+name=Tres en raya
+exec=/apps/tictac/app.elf
+color=0xF986

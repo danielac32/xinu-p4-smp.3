@@ -1,0 +1,154 @@
+# ============================================================
+# potencial.tvm - muestra el potencial del lenguaje TinyVM:
+# funciones con recursion, arrays dinamicos de arrays (filas),
+# aritmetica entera y de punto flotante, strings, bucles,
+# ordenamiento, y llamadas al sistema (FFI).
+#
+# Simula una estacion: 24 mediciones [hora, tempC] y las analiza.
+# ============================================================
+
+# --- recursion: fibonacci y potencia ---
+func fib(n) {
+    if n < 2 { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+func pot(b, e) {
+    if e <= 0 { return 1 }
+    return b * pot(b, e - 1)
+}
+
+# curva diurna de temperatura (funcion por tramos):
+# madrugada fresca, maximo al mediodia, fresco de noche
+func temp_hora(h) {
+    if h < 7 { return 10.0 + h * 0.5 }
+    if h <= 14 { return 14.0 + (h - 7) * 1.2 }
+    return 24.0 - (h - 15) * 1.5
+}
+
+# --- generar 24 mediciones [hora, temp] en un array dinamico ---
+var datos = []
+var h = 0
+while h < 24 {
+    datos[len(datos)] = [h, temp_hora(h)]
+    h = h + 1
+}
+
+# --- analisis (funciones que reciben el array por referencia) ---
+func minimo(d) {
+    var m = d[0][1]
+    var i = 0
+    while i < len(d) {
+        if d[i][1] < m { m = d[i][1] }
+        i = i + 1
+    }
+    return m
+}
+
+func maximo(d) {
+    var m = d[0][1]
+    var i = 0
+    while i < len(d) {
+        if d[i][1] > m { m = d[i][1] }
+        i = i + 1
+    }
+    return m
+}
+
+func promedio(d) {
+    var s = 0.0
+    var i = 0
+    while i < len(d) {
+        s = s + d[i][1]
+        i = i + 1
+    }
+    return s / len(d)
+}
+
+func varianza(d, media) {
+    var s = 0.0
+    var i = 0
+    while i < len(d) {
+        var dif = d[i][1] - media
+        s = s + dif * dif
+        i = i + 1
+    }
+    return s / len(d)
+}
+
+# raiz cuadrada por Heron (iterativa, con punto flotante)
+func raiz(x) {
+    if x <= 0.0 { return 0.0 }
+    var r = 1.0
+    var i = 0
+    while i < 25 {
+        r = (r + x / r) / 2.0
+        i = i + 1
+    }
+    return r
+}
+
+func contar_sobre(d, umbral) {
+    var c = 0
+    var i = 0
+    while i < len(d) {
+        if d[i][1] > umbral { c = c + 1 }
+        i = i + 1
+    }
+    return c
+}
+
+# ordenar las mediciones por temperatura, de mayor a menor (burbuja)
+func ordenar_desc(d) {
+    var k = 0
+    while k < len(d) - 1 {
+        var j = 0
+        while j < len(d) - 1 - k {
+            if d[j][1] < d[j + 1][1] {
+                var aux = d[j]
+                d[j] = d[j + 1]
+                d[j + 1] = aux
+            }
+            j = j + 1
+        }
+        k = k + 1
+    }
+    return 0
+}
+
+print "== TinyVM: sensores y analisis =="
+print "Generadas 24 mediciones [hora, tempC]."
+
+var med = promedio(datos)
+print "minimo          : " + str(minimo(datos))
+print "maximo          : " + str(maximo(datos))
+print "promedio        : " + str(med)
+print "varianza        : " + str(varianza(datos, med))
+print "desvio estandar : " + str(raiz(varianza(datos, med)))
+print "horas sobre 12C : " + str(contar_sobre(datos, 12.0))
+
+print "--- tabla horaria ---"
+var i = 0
+while i < 24 {
+    print "hora " + str(datos[i][0]) + ": " + str(datos[i][1]) + "C"
+    i = i + 1
+}
+
+ordenar_desc(datos)
+print "--- las 3 horas mas calurosas (ordenadas) ---"
+i = 0
+while i < 3 {
+    print "hora " + str(datos[i][0]) + " -> " + str(datos[i][1]) + "C"
+    i = i + 1
+}
+
+print "--- extras de lenguaje ---"
+print "fib(20)       = " + str(fib(20))
+print "pot(2, 10)    = " + str(pot(2, 10))
+print "dado 1d6      = " + str(random(1, 6))
+print "len('abc')    = " + str(len("abc"))
+var c0 = "abc"[0]
+print "codigo de 'a' = " + str(c0)
+hostcall("print_str", "hostcall() crudo   = FFI sin validar aridad")
+for k = 5:1 { print "  " + str(k) }
+print "despegue!"

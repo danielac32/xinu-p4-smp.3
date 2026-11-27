@@ -1,0 +1,54 @@
+# Ordenamiento burbuja: arrays dinamicos + funciones + strings
+#
+# Uso: ./tvm ordenamiento.bc
+
+func mostrar(arr, n) {
+    var out = ""
+    var i = 0
+    while i < n {
+        out = out + str(arr[i])
+        if i < n - 1 { out = out + " " }
+        i = i + 1
+    }
+    print out
+}
+
+func burbuja(arr, n) {
+    var i = 0
+    while i < n - 1 {
+        var j = 0
+        while j < n - 1 - i {
+            if arr[j] > arr[j + 1] {
+                var t = arr[j]
+                arr[j] = arr[j + 1]
+                arr[j + 1] = t
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
+var nums = [42, 7, 19, 3, 88, 1, 55, 14]
+print "Antes:  "
+mostrar(nums, len(nums))
+
+burbuja(nums, len(nums))
+
+print "Despues:"
+mostrar(nums, len(nums))
+
+# orden descendente (invertir despues de ordenar)
+var desc = [42, 7, 19, 3, 88, 1]
+burbuja(desc, len(desc))
+var l = 0
+var r = len(desc) - 1
+while l < r {
+    var t = desc[l]
+    desc[l] = desc[r]
+    desc[r] = t
+    l = l + 1
+    r = r - 1
+}
+print "Descendente:"
+mostrar(desc, len(desc))

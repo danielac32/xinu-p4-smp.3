@@ -1,0 +1,39 @@
+# Arrays dinamicos (cada vez mas grandes)
+# Se crean vacios con [] y se rellenan con arr[len(arr)] = valor.
+#
+# Uso: ./tvm arrays_dinamicos.bc <n>
+
+var n = 4
+if argc() >= 1 {
+    n = atoi(arg(0))
+}
+
+# --- llenar un array creciendo ---
+var datos = []
+var i = 0
+while i < n {
+    datos[len(datos)] = i * i
+    i = i + 1
+}
+print "Tamano del array: ", len(datos)
+
+# --- recorrer ---
+var contador = 0
+while contador < len(datos) {
+    print "dato[", contador, "] = ", datos[contador]
+    contador = contador + 1
+}
+
+# --- tamano fijo (literal) sigue funcionando ---
+var fijo = [10, 20, 30]
+fijo[1] = 99
+print "fijo[1] = ", fijo[1], "  len=", len(fijo)
+
+# --- resumen con sum() sobre un array dinamicamente lleno ---
+var acc = 0
+var j = 0
+while j < len(datos) {
+    acc = acc + datos[j]
+    j = j + 1
+}
+print "Suma de todos los datos: ", acc

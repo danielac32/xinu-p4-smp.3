@@ -1,0 +1,44 @@
+# Numeros con decimales (floats)
+# Demuestra literales decimales, aritmetica, comparaciones y funciones.
+#
+# Uso: ./tvm floats.bc
+
+var temp = 22.5
+var humedad = 41.0
+
+print "=== Sensores con decimales ==="
+print "Temperatura : ", temp, " C"
+print "Humedad     : ", humedad, " %"
+
+# --- aritmetica mixta (int y float) ---
+var sensacion = temp + humedad / 100
+print "Sensacion   : ", sensacion
+
+var desviacion = temp - 20
+if desviacion > 1.0 {
+    print "(aviso) temperatura por encima de lo normal"
+}
+
+# --- funciones con floats ---
+func fahrenheit(c) {
+    return c * 9.0 / 5 + 32
+}
+func promedio_f(a, b) {
+    return (a + b) / 2.0
+}
+
+print "Temp en F    : ", fahrenheit(temp)
+print "Promedio     : ", promedio_f(temp, 24.0)
+
+# --- conversion a string ---
+var txt = "temp=" + str(temp)
+print txt
+
+# --- acumulador decimal en bucle ---
+var total = 0.0
+var i = 0
+while i < 4 {
+    total = total + 0.5
+    i = i + 1
+}
+print "Total acumulado: ", total

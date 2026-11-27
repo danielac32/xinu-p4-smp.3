@@ -1,0 +1,7 @@
+# Hello world - ejemplo basico
+print "Hola, mundo!"
+print 42
+var x = 10
+var y = 20
+print x + y
+print "Listo"

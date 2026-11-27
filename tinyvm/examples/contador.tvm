@@ -1,0 +1,42 @@
+# Contador y acumulador (util para temporizadores / medir tiempo)
+# Usa bucles for y nativas de tiempo.
+#
+# Uso: ./tvm contador.bc <limite>
+#   limite : hasta donde contar (default 5)
+
+# --- parametro ---
+var limite = 5
+if argc() >= 1 {
+    limite = atoi(arg(0))
+}
+if limite < 0 {
+    limite = 0
+}
+
+print "=== Contador de 0 a ", limite - 1, " ==="
+
+# --- contar con for ---
+var acumulado = 0
+for i = 0:limite {
+    print "  contando: ", i
+    acumulado = acumulado + i
+}
+print "Suma acumulada: ", acumulado
+
+# --- contar hacia abajo con while ---
+var n = limite - 1
+print "=== Cuenta regresiva desde ", n, " ==="
+while n >= 0 {
+    print "  t-", n
+    n = n - 1
+}
+
+# --- medir tiempo de una simulacion ---
+var inicio = millis()
+var j = 0
+while j < 3 {
+    j = j + 1
+}
+var fin = millis()
+print "Tiempo (aproximado) para 3 pasadas: ", fin - inicio, " ms"
+print "Contador finalizado."

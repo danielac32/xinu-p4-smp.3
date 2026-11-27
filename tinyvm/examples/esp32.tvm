@@ -1,0 +1,32 @@
+# Demo de funciones nativas (FFI): simula un programa de ESP32
+# El lenguaje expone llamadas del host como funciones directas:
+#   read_file(n), gpio_write(pin,nivel), delay(ms), adc_read(pin), blink(pin,ms)
+
+# Leer un archivo simulado y procesarlo
+var contenido = read_file("config.txt")
+print "Config leida: ", contenido
+
+# Encender un LED
+gpio_write(13, 1)
+delay(200)
+
+# Leer un sensor analogico 3 veces
+var i = 0
+var suma = 0
+while i < 3 {
+    var v = adc_read(34)
+    print "Lectura ", i, ": ", v
+    suma = suma + v
+    delay(100)
+    i = i + 1
+}
+print "Promedio ADC: ", suma / 3
+
+# Parpadear 2 veces
+var n = 0
+while n < 2 {
+    blink(13, 500)
+    gpio_write(13, 0)
+    n = n + 1
+}
+print_str("Fin del programa")

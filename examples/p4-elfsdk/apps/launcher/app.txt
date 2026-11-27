@@ -1,0 +1,3 @@
+name=Launcher
+exec=/apps/launcher/launcher.elf
+color=0x4C66

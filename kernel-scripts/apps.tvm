@@ -1,0 +1,21 @@
+# apps.tvm - lanza apps TinyVM registradas por nombre en system/main.c.
+#
+# Cada nombre corresponde a un .bc de la microSD.  main.c guarda la ruta y el
+# stack/core; el script solo decide cuando arrancar cada app.
+#
+# Recompilar en la placa:
+#     tinycc /apps.tvm -o /apps.bc
+
+print "=== Apps TinyVM ==="
+
+# start() reschedula en cuanto crea la hebra: guardar el resultado antes de
+# imprimirlo evita que el mensaje de la app se mezcle con el "-> 0".
+var ok = start("hello-app")
+print "hello-app -> ", ok
+sleep(1000)
+
+ok = start("count-app")
+print "count-app -> ", ok
+sleep(1000)
+
+list()

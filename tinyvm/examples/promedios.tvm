@@ -1,0 +1,53 @@
+# Promedios: floats + arrays dinamicos + for con paso + else if
+#
+# Uso: ./tvm promedios.bc
+
+var lecturas = []
+# las lecturas del sensor: 12 valores
+var datos = [23.5, 24.1, 22.8, 23.9, 25.2, 24.6, 23.0, 22.5, 24.4, 25.0, 23.7, 24.2]
+
+func promedio(arr, n) {
+    var suma = 0.0
+    var i = 0
+    while i < n {
+        suma = suma + arr[i]
+        i = i + 1
+    }
+    if n == 0 {
+        return 0.0
+    }
+    return suma / n
+}
+
+func clasificar(media) {
+    if media < 23.0 {
+        return "frio"
+    } else if media > 24.5 {
+        return "caluroso"
+    } else {
+        return "templado"
+    }
+}
+
+var media = promedio(datos, len(datos))
+print "Promedio: ", media
+
+var estado = clasificar(media)
+print "Estado  : ", estado
+
+if estado == "caluroso" {
+    print "(aviso: encender ventilacion)"
+} else if estado == "frio" {
+    print "(aviso: encender calefaccion)"
+}
+
+# extremos del dia usando for con paso
+var min = datos[0]
+var max = datos[0]
+var i = 1
+while i < len(datos) {
+    if datos[i] < min { min = datos[i] }
+    if datos[i] > max { max = datos[i] }
+    i = i + 1
+}
+print "Min/Max: ", min, " / ", max

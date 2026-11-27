@@ -1,0 +1,25 @@
+/* Prototipos generados por gen_apps.py */
+lv_obj_t *app_2048(lv_obj_t *parent);
+lv_obj_t *app_breakout(lv_obj_t *parent);
+lv_obj_t *app_calculadora_cientifica(lv_obj_t *parent);
+lv_obj_t *app_calculadora_graficadora(lv_obj_t *parent);
+lv_obj_t *app_camara(lv_obj_t *parent);
+lv_obj_t *app_chess(lv_obj_t *parent);
+lv_obj_t *app_clima(lv_obj_t *parent);
+lv_obj_t *app_flappy_bird(lv_obj_t *parent);
+lv_obj_t *app_gestor_archivos(lv_obj_t *parent);
+lv_obj_t *app_grabadora_voz(lv_obj_t *parent);
+lv_obj_t *app_notas(lv_obj_t *parent);
+lv_obj_t *app_photos(lv_obj_t *parent);
+lv_obj_t *app_pong(lv_obj_t *parent);
+lv_obj_t *app_reproductor_musica(lv_obj_t *parent);
+lv_obj_t *app_seguridad(lv_obj_t *parent);
+lv_obj_t *app_settings(lv_obj_t *parent);
+lv_obj_t *app_sistema_solar(lv_obj_t *parent);
+lv_obj_t *app_snake(lv_obj_t *parent);
+lv_obj_t *app_supernova(lv_obj_t *parent);
+lv_obj_t *app_system_monitor(lv_obj_t *parent);
+lv_obj_t *app_tetris(lv_obj_t *parent);
+lv_obj_t *app_tictactoe(lv_obj_t *parent);
+lv_obj_t *app_tasas_cambio(lv_obj_t *parent);
+lv_obj_t *app_wifi_redes(lv_obj_t *parent);

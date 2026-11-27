@@ -1,0 +1,26 @@
+# Strings
+var saludo = "Hola"
+var nombre = "Mundo"
+var mensaje = saludo + " " + nombre
+print mensaje
+
+var nombre_completo = "TinyVM"
+print "len(nombre_completo) = ", len(nombre_completo)
+print "caracter[0] = ", nombre_completo[0]
+
+if len(saludo) == 4 {
+    print "saludo tiene 4 letras"
+} elseif len(saludo) == 5 {
+    print "saludo tiene 5 letras"
+} else {
+    print "saludo tiene otra longitud"
+}
+
+# Comparacion por contenido (== escribe !=)
+var copia = "Hola"
+if saludo == copia {
+    print "contenido igual (==)"
+}
+if saludo != "hola" {
+    print "distinto por mayusculas (!=)"
+}

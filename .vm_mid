@@ -1,0 +1,62 @@
+/* ---- Servicios del kernel vistos desde TinyVM ------------------------- */
+/* La VM no sabe QUE hace cada servicio: solo traduce verbos genericos a
+ * la API de system/services.c.  Anadir un servicio no toca este archivo. */
+
+static void vm_push_svc(VM *vm, int rc)
+{
+    vm_push(vm, T_NUM, (rc == OK) ? 0 : 1);
+}
+
+static const char *vm_svc_nombre(VM *vm, int argc, const int32_t *args, const int *types)
+{
+    if (argc < 1 || types[0] != T_STR) return NULL;
+    return ((StrObj *)args[0])->data;
+}
+
+static void hf_service_start(VM *vm, int argc, const int32_t *args, const int *types)
+{
+    const char *n = vm_svc_nombre(vm, argc, args, types);
+    vm_push_svc(vm, n ? svc_start(n) : SYSERR);
+}
+
+static void hf_service_stop(VM *vm, int argc, const int32_t *args, const int *types)
+{
+    const char *n = vm_svc_nombre(vm, argc, args, types);
+    vm_push_svc(vm, n ? svc_stop(n) : SYSERR);
+}
+
+static void hf_service_list(VM *vm, int argc, const int32_t *args, const int *types)
+{
+    (void)argc; (void)args; (void)types;
+    svc_list();
+    vm_push(vm, T_NUM, 0);
+}
+
+/* Verbos svc_* : misma API, nombres estilo init. */
+static void hf_svc_start(VM *vm, int argc, const int32_t *args, const int *types)
+{ hf_service_start(vm, argc, args, types); }
+static void hf_svc_stop(VM *vm, int argc, const int32_t *args, const int *types)
+{ hf_service_stop(vm, argc, args, types); }
+static void hf_svc_list(VM *vm, int argc, const int32_t *args, const int *types)
+{ hf_service_list(vm, argc, args, types); }
+
+static void hf_svc_status(VM *vm, int argc, const int32_t *args, const int *types)
+{
+    const char *n = vm_svc_nombre(vm, argc, args, types);
+    vm_push(vm, T_NUM, (n && svc_status(n) == 1) ? 1 : 0);
+}
+
+/* task_* se conservan por compatibilidad: ahora tambien pasan por la capa. */
+static void hf_task_start(VM *vm, int argc, const int32_t *args, const int *types)
+{ hf_service_start(vm, argc, args, types); }
+static void hf_task_launch(VM *vm, int argc, const int32_t *args, const int *types)
+{
+    const char *n = vm_svc_nombre(vm, argc, args, types);
+    vm_push_svc(vm, n ? svc_launch(n) : SYSERR);
+}
+static void hf_task_wait(VM *vm, int argc, const int32_t *args, const int *types)
+{
+    const char *n = vm_svc_nombre(vm, argc, args, types);
+    vm_push_svc(vm, n ? svc_wait(n) : SYSERR);
+}
+

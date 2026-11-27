@@ -1,0 +1,14 @@
+# device/ssh
+COMP = device/ssh
+
+C_FILES = sshAlloc.c sshClose.c sshControl.c sshFlush.c sshGetc.c \
+          sshInit.c sshOpen.c sshPutc.c sshRead.c \
+          sshServer.c sshWrite.c
+S_FILES =
+
+DIR = ${TOPDIR}/${COMP}
+COMP_SRC += ${S_FILES:%=${DIR}/%} ${C_FILES:%=${DIR}/%}
+
+$(DIR)/%.o: $(DIR)/%.c
+	@echo -e "\tCompiling" $@
+	$(CC) $(DEPFLAGS) $(CFLAGS) -DWOLFSSL_USER_SETTINGS -I$(TOPDIR)/lib/wolf -I$(TOPDIR)/lib/wolfssl -I$(TOPDIR)/lib/wolfssh -I$(TOPDIR)/fatfs -include $(TOPDIR)/lib/wolfssl/user_settings.h -Wno-unused-parameter -g -o $@ $<

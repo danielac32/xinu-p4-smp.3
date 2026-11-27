@@ -1,0 +1,73 @@
+# ============================================================
+# Estacion meteorologica simulada (ejemplo complejo)
+# Combina: funciones, bucles, strings, y varias nativas
+#
+# Uso: ./tvm weather.bc <muestras> <umbral>
+#   muestras : cuantas lecturas tomar (int, default 5)
+#   umbral   : temperatura que dispara alarma (int, default 25)
+# ============================================================
+
+# --- argumentos con defaults ---
+var muestras = 5
+if argc() >= 1 {
+    muestras = atoi(arg(0))
+}
+var umbral = 25
+if argc() >= 2 {
+    umbral = atoi(arg(1))
+}
+
+# --- funciones del programa ---
+func celsius_a_farenheit(c) {
+    return c * 9 / 5 + 32
+}
+
+# --- recoleccion de muestras (estadisticas en vivo) ---
+var i = 0
+var suma = 0
+var minimo = 999
+var maximo = 0 - 999
+while i < muestras {
+    var t = temp_pin(4)          # lectura simulada de temperatura (C)
+    var lectura = adc_read(34)   # lectura analogica simulada
+    suma = suma + t
+    if t < minimo {
+        minimo = t
+    }
+    if t > maximo {
+        maximo = t
+    }
+    print "Muestra ", i, ": ", t, " C (adc=", lectura, ")"
+    i = i + 1
+}
+
+# --- estadisticas ---
+var prom = suma / muestras
+var min = minimo
+var max = maximo
+
+print ""
+print "=== RESUMEN (", muestras, " muestras) ==="
+print "Promedio : ", prom, " C"
+print "Minimo   : ", min, " C"
+print "Maximo   : ", max, " C"
+print "Prom en F: ", celsius_a_farenheit(prom), " F"
+
+# --- deteccion de alarma ---
+if max > umbral {
+    print "(ALARMA) temp supero el umbral de ", umbral, " C"
+    blink(13, 500)
+} else {
+    print "(ok) sin superar el umbral de ", umbral, " C"
+}
+
+# --- informe de texto (strings + nativas) ---
+var informe = "informe_" + str(argc()) + ".log"
+var hex_prom = hex(prom)
+print "Archivo de salida: ", informe
+print "Promedio en hex  : 0x", hex_prom
+
+# --- operaciones combinadas con nativas ---
+var suma_total = sum(prom, abs(0 - max))
+print "sum(prom, abs(0-max)) = ", suma_total
+print "Listo."

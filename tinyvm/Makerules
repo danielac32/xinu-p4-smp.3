@@ -1,0 +1,22 @@
+
+COMP = tinyvm
+C_FILES =   compiler/main_compiler.c \
+            compiler/lexer.c \
+            compiler/compiler.c \
+            compiler/natives.c
+
+C_FILES += vm/main_vm.c \
+           vm/vm.c 
+
+C_FILES += lib/bytecode.c \
+           lib/strings_tinyvm.c 
+
+
+S_FILES =
+ 
+DIR = ${TOPDIR}/${COMP}
+COMP_SRC += ${S_FILES:%=${DIR}/%} ${C_FILES:%=${DIR}/%}
+
+$(DIR)/%.o: $(DIR)/%.c
+	@echo -e "\tCompiling" $@
+	$(CC) $(DEPFLAGS) $(CFLAGS) -I$(TOPDIR)/tinyvm -I$(TOPDIR)/fatfs -g -o $@ $<

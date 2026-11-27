@@ -1,0 +1,13 @@
+# Bucles for y while
+var suma = 0
+for i = 1:5 {
+    print "i = ", i
+    suma = suma + i
+}
+print "suma = ", suma
+
+var n = 0
+while n < 3 {
+    print "while n = ", n
+    n = n + 1
+}

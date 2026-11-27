@@ -1,0 +1,16 @@
+# Arrays
+var nums = [10, 20, 30]
+print "len = ", len(nums)
+print "nums[0] = ", nums[0]
+print "nums[2] = ", nums[2]
+
+nums[1] = 99
+print "nums[1] = ", nums[1]
+
+var total = 0
+var i = 0
+while i < len(nums) {
+    total = total + nums[i]
+    i = i + 1
+}
+print "total = ", total

@@ -1,0 +1,30 @@
+# Demuestra el paso de argumentos al script (estilo argv)
+# Ejecutar: ./tvm args.bc nombre puerto 0x1f ...
+print "== Argumentos de script =="
+var nargs = argc()
+print "argc = ", nargs
+
+var i = 0
+while i < nargs {
+    print "  arg[", i, "] = '", arg(i), "'"
+    i = i + 1
+}
+
+# argv() devuelve un array de strings
+var todos = argv()
+print "argv() tiene ", len(todos), " elemento(s)"
+
+# Convertir argumentos numericos (soporta decimal y 0x hex)
+if nargs >= 2 {
+    var puerto = atoi(arg(1))
+    print "puerto (decimal) = ", puerto
+}
+if nargs >= 3 {
+    var hex = atoi(arg(2))
+    print "valor hex = ", hex
+}
+
+# Usar un argumento string en un mensaje
+if nargs >= 1 {
+    print "Bienvenido, ", arg(0), "!"
+}

@@ -1,0 +1,15 @@
+# Componente Berry: core portable + costura Xinu + natives LVGL.
+
+COMP = berry
+DIR  = $(TOPDIR)/berry
+
+# El core se compila tal cual; default/berry.c (REPL de escritorio) NO entra.
+C_FILES  = $(wildcard $(DIR)/src/*.c)
+C_FILES += $(DIR)/default/be_modtab.c
+C_FILES += $(DIR)/default/be_port.c
+C_FILES += $(DIR)/berry_lvgl.c
+C_FILES += $(DIR)/berry_lvobj.c
+C_FILES += $(DIR)/berry_data.c
+C_FILES += $(DIR)/berry_glue.c
+
+COMP_SRC += $(C_FILES)

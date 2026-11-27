@@ -1,0 +1,239 @@
+# ======================================================================
+# sintaxis.tvm - recorrido por TODA la sintaxis de TinyVM
+#
+# Cubre: comentarios, literales (entero, hex, float, booleano, string con
+# escapes), variables, operadores aritmeticos/de comparacion/logicos,
+# strings (len, indexado, concatenacion, conversion), arrays (fijo, mixto
+# y dinamico), if/elseif/else, while/break/continue, for (ascendente,
+# descendente, con paso), funciones (parametros, return, recursion),
+# nativas del lenguaje, hostcall FFI y bloques sueltos.
+#
+# Uso: ./examples/sintaxis.bc [arg1 arg2 ...]
+# ======================================================================
+
+# ---------------------------------------------------------------
+# 0) comentarios y literales
+# ---------------------------------------------------------------
+# los comentarios se escriben con '#'
+
+print "== 0. literales =="
+print "entero : ", 42
+print "neg    : ", -7
+print "hex    : ", 0xFF
+print "float  : ", 3.14
+print "suma   : ", 2.5 + 1.5
+print "bool   : ", true, " y ", false
+print "esc    : ", "A\nB\tC\\cab\"comilla\"fin"   # \n \t \\ \" \0
+print "empty  : ", ""
+
+# ---------------------------------------------------------------
+# 1) variables
+# ---------------------------------------------------------------
+print "== 1. variables =="
+var a = 10
+var b = 3
+var dec = 2.5
+var sin_valor_inicial
+print "a = ", a, "  b = ", b, "  sin inicial = ", sin_valor_inicial
+
+# ---------------------------------------------------------------
+# 2) operadores aritmeticos
+# ---------------------------------------------------------------
+print "== 2. aritmetica =="
+print "a + b = ", a + b
+print "a - b = ", a - b
+print "a * b = ", a * b
+print "a / b = ", a / b
+print "a % b = ", a % b
+print "7.5 % 2 = ", 7.5 % 2
+print "dec + 1 = ", dec + 1
+print "-a = ", -a
+print "(2 + 3) * 4 = ", (2 + 3) * 4
+
+# ---------------------------------------------------------------
+# 3) operadores de comparacion y logicos
+# ---------------------------------------------------------------
+print "== 3. comparaciones y logica =="
+print "a == 10    -> ", a == 10
+print "a != 10    -> ", a != 10
+print "a >  b     -> ", a > b
+print "a <= b     -> ", a <= b
+print "5 >= 5     -> ", 5 >= 5
+print "true && 1  -> ", true && 1
+print "false || 0 -> ", false || 0
+print "!false     -> ", !false
+if (a > 5) && (b < 10) {
+    print "and de dos condiciones ok"
+}
+if a == 0 || b == 3 {
+    print "or de dos condiciones ok"
+}
+
+# ---------------------------------------------------------------
+# 4) strings
+# ---------------------------------------------------------------
+print "== 4. strings =="
+var saludo = "hola mundo"
+var nombre = "tiny"
+var apellido = "vm"
+print "len('tiny') = ", len(nombre)
+print "concat inline: ", "tiny" + " " + "vm"     # sin asignar a variable
+print "'abc'[1] = ", "abc"[1]                    # indexar un literal string
+print "nombre[0] (codigo) = ", nombre[0]
+print "es 't'? ", nombre[0] == 116
+if saludo == "hola mundo" {
+    print "las cadenas se comparan por CONTENIDO"
+}
+if nombre != "otra" {
+    print nombre, " != otra"
+}
+print "str(3.14)  = ", str(3.14)
+print "atoi('123') = ", atoi("123")
+print "hex(255)   = ", hex(255)
+
+# ---------------------------------------------------------------
+# 5) arrays
+# ---------------------------------------------------------------
+print "== 5. arrays =="
+var fijo = [1, 2, 3]
+var mixto = [1, "dos", 3.5]
+print "len(fijo) = ", len(fijo)
+print "fijo[0] + fijo[1] = ", fijo[0] + fijo[1]
+print "lit[2]   = ", [1, 2, 3][2]               # indexar un literal de array
+fijo[2] = 30
+print "fijo[2] = ", fijo[2]
+if mixto[1] == "dos" {
+    print "mixto[1] es '", mixto[1], "' por contenido"
+}
+
+var dinamico = []
+dinamico[len(dinamico)] = 10
+dinamico[len(dinamico)] = 20
+dinamico[len(dinamico)] = 30
+print "array dinamico crece: ", dinamico[0], " ", dinamico[1], " ", dinamico[2]
+
+# ---------------------------------------------------------------
+# 6) control de flujo: if / elseif / else if / else
+# ---------------------------------------------------------------
+print "== 6. if / elseif / else if =="
+var nota = 85
+if nota >= 90 {
+    print "sobresaliente"
+} else if nota >= 70 {
+    print "notable"
+} else if nota >= 50 {
+    print "aprobado"
+} else {
+    print "suspenso"
+}
+
+var modo = "manual"
+if modo == "auto" {
+    print "modo automatico"
+} elseif modo == "semi" {
+    print "modo semiautomatico"
+} else {
+    print "modo manual"
+}
+
+# ---------------------------------------------------------------
+# 7) control de flujo: while + break/continue
+# ---------------------------------------------------------------
+print "== 7. while + break/continue =="
+var n = 0
+while n < 10 {
+    n = n + 1
+    if n % 2 == 0 {
+        continue
+    }
+    if n > 7 {
+        break
+    }
+    print n
+}
+
+# ---------------------------------------------------------------
+# 8) control de flujo: for (ascendente / descendente / con paso)
+# ---------------------------------------------------------------
+print "== 8. for =="
+print "ascendente 0..5:"
+for i = 0:5 {
+    print i
+}
+print "auto-descendente 5..1 (sin paso):"
+for j = 5:0 {
+    print j
+}
+print "descendente 5..0 paso -1:"
+for j = 5:0:-1 {
+    print j
+}
+print "pares 0..6 paso 2:"
+for k = 0:6:2 {
+    print k
+}
+
+# ---------------------------------------------------------------
+# 9) funciones
+# ---------------------------------------------------------------
+print "== 9. funciones =="
+func factorial(n) {
+    if n <= 1 {
+        return 1
+    }
+    return n * factorial(n - 1)
+}
+func suma(a, b) {
+    return a + b
+}
+func sin_return() {
+    print "esta funcion no usa return"
+}
+print "factorial(5) = ", factorial(5)
+print "suma(3, 4) = ", suma(3, 4)
+print "anidada: factorial(suma(2, 3)) = ", factorial(suma(2, 3))
+sin_return()
+
+# ---------------------------------------------------------------
+# 10) nativas del lenguaje
+# ---------------------------------------------------------------
+print "== 10. nativas =="
+print "sum(10, 4)  = ", sum(10, 4)
+print "abs(-7)     = ", abs(-7)
+random_seed(1234)
+print "random(5,9) = ", random(5, 9)
+print "millis()>0  -> ", millis() > 0
+
+if argc() > 0 {
+    print "argc()     = ", argc()
+    print "arg(0)     = ", arg(0)
+    print "argv()[0]  = ", argv()[0]            # indexar el resultado de una llamada
+    print "argv()[1]  = ", argv()[1]
+    print "len(argv)  = ", len(argv())
+} else {
+    print "(sin argumentos); probar: ./examples/sintaxis.bc uno 42"
+}
+
+# ---------------------------------------------------------------
+# 11) hostcall FFI (forma cruda) y nativas de hardware/demo
+# ---------------------------------------------------------------
+print "== 11. hostcall y hardware/demo =="
+hostcall("blink", 2, 250)
+hostcall("gpio_write", 3, 1)
+hostcall("delay", 100)
+var tmp = hostcall("temp_pin", 4)
+print "temp_pin(4) (via hostcall) = ", tmp
+print "adc_read(0) = ", adc_read(0)
+
+# ---------------------------------------------------------------
+# 12) bloques sueltos, ';' y expresiones sueltas
+# ---------------------------------------------------------------
+{
+    print "esto es un bloque suelto"
+    {
+        print "y este, anidado"
+    }
+}
+;
+1 + 1
+print "== fin =="

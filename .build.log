@@ -1,0 +1,20 @@
+	Compiling ../system/platforms/esp32p4/crashscreen.o
+	Installing ../lib/libxc.a
+	Installing ../lib/wolf.a
+make[1]: se entra en el directorio '/home/daniel/xinu-p4-smp/lib/libxc'
+	Compiling ../system/initialize.o
+make[1]: se entra en el directorio '/home/daniel/xinu-p4-smp/lib/wolf'
+cp wolf.a /home/daniel/xinu-p4-smp/lib/wolf.a
+make[1]: se sale del directorio '/home/daniel/xinu-p4-smp/lib/wolf'
+make[1]: No se hace nada para 'install'.
+make[1]: se sale del directorio '/home/daniel/xinu-p4-smp/lib/libxc'
+../system/platforms/esp32p4/crashscreen.c: In function 'crash_screen':
+../system/platforms/esp32p4/crashscreen.c:156:26: error: 'CRASH_REBOOT_GUARD' undeclared (first use in this function)
+  156 |         uint32_t guard = CRASH_REBOOT_GUARD;
+      |                          ^~~~~~~~~~~~~~~~~~
+../system/platforms/esp32p4/crashscreen.c:156:26: note: each undeclared identifier is reported only once for each function it appears in
+../system/platforms/esp32p4/crashscreen.c:171:57: error: 'CRASH_REBOOT_CYCLES' undeclared (first use in this function)
+  171 |             if ((uint32_t) (read_csr(cycle) - start) >= CRASH_REBOOT_CYCLES ||
+      |                                                         ^~~~~~~~~~~~~~~~~~~
+make: *** [Makefile:315: ../system/platforms/esp32p4/crashscreen.o] Error 1
+make: *** Se espera a que terminen otras tareas....

@@ -1,0 +1,58 @@
+# Lector de ADC con muestreo y estadisticas (util en ESP32)
+# Toma varias lecturas analogicas, filtra con un minimo
+# y reporta el valor promedio.
+#
+# Uso: ./tvm lector_adc.bc <muestras>
+#   muestras : cuantas lecturas tomar (default 4)
+
+# --- funcion auxiliar: promedio de dos pasadas ---
+func promedio_parcial(a, b) {
+    return (a + b) / 2
+}
+
+# --- parametro ---
+var muestras = 4
+if argc() >= 1 {
+    muestras = atoi(arg(0))
+}
+if muestras < 1 {
+    muestras = 1
+}
+
+print "=== Lector ADC (", muestras, " muestras, pin 34) ==="
+
+# --- muestreo con acumulacion (arrays de tam fijo no hacen falta) ---
+var i = 0
+var suma = 0
+var minimo = 999999
+var maximo = 0 - 999999
+while i < muestras {
+    var v = adc_read(34)
+    print "  Muestra ", i, ": ", v
+    suma = suma + v
+    if v < minimo {
+        minimo = v
+    }
+    if v > maximo {
+        maximo = v
+    }
+    i = i + 1
+}
+
+var promedio = suma / muestras
+print "Promedio : ", promedio
+print "Minimo   : ", minimo
+print "Maximo   : ", maximo
+
+# --- suavizado con funcion (opcional) ---
+var suavizado = promedio_parcial(promedio, maximo)
+print "Suavizado (prom, max) : ", suavizado
+
+# --- actuar segun el nivel ---
+if promedio > 2000 {
+    print "(ALARMA) nivel de senal alto"
+    blink(13, 200)
+} else {
+    print "(ok) nivel de senal normal"
+}
+print "Muestreo finalizado."

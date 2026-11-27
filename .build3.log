@@ -1,0 +1,16 @@
+	Compiling ../system/platforms/esp32p4/crashscreen.o
+	Compiling ../device/power/powerControl.o
+	Compiling ../device/power/power.o
+	Compiling ../shell/shell.o
+	Compiling ../shell/xsh_shutdown.o
+../device/power/powerControl.c: In function 'powerControl':
+../device/power/powerControl.c:35:16: error: implicit declaration of function 'power_shutdown' [-Wimplicit-function-declaration]
+   35 |         return power_shutdown() ? OK : SYSERR;
+      |                ^~~~~~~~~~~~~~
+make: *** [Makefile:314: ../device/power/powerControl.o] Error 1
+make: *** Se espera a que terminen otras tareas....
+../shell/xsh_shutdown.c: In function 'xsh_shutdown':
+../shell/xsh_shutdown.c:55:5: error: implicit declaration of function 'fflush' [-Wimplicit-function-declaration]
+   55 |     fflush(stdout);
+      |     ^~~~~~
+make: *** [Makefile:315: ../shell/xsh_shutdown.o] Error 1

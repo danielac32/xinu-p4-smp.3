@@ -1,0 +1,27 @@
+# Juego de adivinanza de numeros
+func leer_entrada() {
+    # por simplicidad usamos un input fijo
+    return 42
+}
+
+func jugar(secreto) {
+    var intentos = 0
+    var adivinado = 0
+    while adivinado == 0 {
+        var intento = leer_entrada()
+        intentos = intentos + 1
+        if intento == secreto {
+            print "Correcto! Lo lograste en ", intentos, " intentos"
+            adivinado = 1
+        } elseif intento < secreto {
+            print "Muy bajo"
+        } else {
+            print "Muy alto"
+        }
+    }
+    return intentos
+}
+
+var secreto = 42
+var resultado = jugar(secreto)
+print "Total de intentos: ", resultado

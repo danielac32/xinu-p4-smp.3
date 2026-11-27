@@ -1,0 +1,35 @@
+# Blink simulado con argumentos de script (funciones nativas)
+# Uso: ./tvm blink_led.bc <nombre> <pin> <delay_ms> [veces]
+#   nombre    : etiqueta del dispositivo (string)
+#   pin       : numero del GPIO (int)
+#   delay_ms  : intervalo de blink en ms (int)
+#   veces     : opcional, numero de parpadeos (int, default 3)
+
+print "== Blink LED simulado (nativas) =="
+
+# --- argumentos ---
+var nombre = arg(0)
+var pin    = atoi(arg(1))    # decimal
+var ms     = atoi(arg(2))    # soporta 0x hex
+var veces  = 3
+if argc() >= 4 {
+    veces = atoi(arg(3))
+}
+
+print "Dispositivo: ", nombre
+print "GPIO: ", pin, " | delay: ", ms, " ms | veces: ", veces
+
+# --- blink simulado (funciones nativas del host) ---
+var i = 0
+while i < veces {
+    gpio_write(pin, 1)   # ENCENDER
+    delay(ms)
+    gpio_write(pin, 0)   # APAGAR
+    delay(ms)
+    i = i + 1
+}
+
+# tambien se puede usar blink() directo
+blink(pin, ms)
+
+print "Blink completado (", nombre, ")!"

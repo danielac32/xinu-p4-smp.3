@@ -1,0 +1,5 @@
+COMP = seguridad
+C_FILES = seguridadServer.c
+S_FILES =
+DIR = ${TOPDIR}/${COMP}
+COMP_SRC += ${S_FILES:%=${DIR}/%} ${C_FILES:%=${DIR}/%}
