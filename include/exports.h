@@ -3,7 +3,7 @@
  *
  * Interfaz de la tabla de simbolos que el kernel regala a las apps ELF.
  *
- * Quien la usa: el enlazador del cargador (shell/xsh_elfapp.c hoy y
+ * Quien la usa: el enlazador del cargador (shell/xsh_elf.c hoy y
  * system/elfload.c despues).  Un app en C se compila con 'ld -r', queda con sus
  * llamadas sin resolver en .rela.text.* y .symtab, y el cargador busca cada
  * nombre UND aqui para saber donde apunta.  La lista de nombres y por que hay

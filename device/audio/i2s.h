@@ -79,4 +79,7 @@ bool i2s_rx_stop(void);
 bool i2s_rx_started(void);
 bool i2s_rx_running(void);
 
+bool i2s_tx_fifo_reset(void);
+uint32_t i2s_debug_tx_conf(void);
+uint32_t i2s_debug_state(void);
 #endif                          /* _AUDIO_I2S_H_ */

@@ -9,7 +9,8 @@ S_FILES = intutils.S  \
 	halt.S \
 	ctxsw.S \
 	irqentry.S \
-	setjmp.S
+	setjmp.S \
+	setjmp_soft.S
 
 # interrupt controller (CLIC), system timer (CLINT mtime), trap gate and
 # platform init

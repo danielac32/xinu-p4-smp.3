@@ -20,6 +20,7 @@
 static void print_os_info(void);
 extern int bootTask(void);
 extern int netBootTask(void);
+extern int p4demoTask(void);
 
 /* Envoltorios con firma int(void) para el registro: las tareas devuelven su
  * valor normal y los servicios arrancan su daemon y vuelven. */
@@ -147,6 +148,7 @@ thread main(void)
     svc_register("netready",  netReadyTask,       8 * 1024, SVC_TAREA_BLOQ, 1);
     svc_register("shell",     shell_start,     INITSTK,  SVC_TAREA,      0);
     svc_register("bootscript", bootScriptTask, 16 * 1024, SVC_TAREA,     1);
+    svc_register("p4demoTask", p4demoTask, 16 * 1024, SVC_TAREA,     0);
     /* Apps TinyVM: el registro guarda la ruta del .bc y usa el runner comun.
      * Anadir una app es una linea aqui; el script solo hara start(nombre). */
     svc_register_bc("hello-app", (int (*)(void))vmAppTask,
@@ -161,6 +163,8 @@ thread main(void)
 
     /* Arranque por script: bootscript tambien es una entrada del registro.
      * main.c solo la lanza por nombre; el script decide el resto. */
+
+#if 1
     if (SYSERR == svc_start("bootscript"))
     {
         kprintf("WARNING: no se pudo crear bootscript; consola de respaldo\r\n");
@@ -169,19 +173,19 @@ thread main(void)
         return 0;
     }
 
-#if 0
+#else
     /* Arranque directo anterior.  Se conserva como referencia/rollback hasta
      * validar el script en placa; no se compila mientras #if 0 sea falso. */
 
     /* boot es bloqueante: el splash debe terminar antes de la UI.  Despues
      * arrancan red, dashboard y shell; ninguno bloquea a los demas. */
-    svc_start("boot");
+    //svc_start("boot");
     boot_quiet = 0;
 
     svc_start("netboot");
     svc_start("ui-dash");
     svc_start("shell");
-
+    //svc_start("p4demoTask");
     /* La shell y el dashboard ya estan vivos: main puede esperar a netboot sin
      * dejar la pantalla negra.  wifiwatch arranca despues para no competir con
      * netboot haciendo una segunda asociacion/DHCP al mismo tiempo. */

@@ -1,5 +1,11 @@
 # Ruta del entorno grafico (2026-11-06)
 
+> **Nota 2026-12-02:** hoja de ruta viva, pero algunas fases ya cambiaron. El
+> estado de apps/ELF está en [04-elf-java-apps.md](04-elf-java-apps.md) y el
+> audio en [09-audio-mono-reproductor.md](09-audio-mono-reproductor.md). La UI
+> activa hoy es `ui-dash`, arrancada por `/boot.bc`; `p4demoTask` es el panel
+> alternativo.
+
 Objetivo: una tablet.  Un entorno grafico que carga apps ELF, con un estandar
 de diseno (estructura tipo HTML, layouts listos, capa de abstraccion) y con
 rendimiento de juego simple.  Este documento responde a las preguntas de hoy
@@ -50,6 +56,16 @@ arranque del launcher y al abrir cada app; se mide en R1.
 
 ## 2. Por que los ecos del reproductor
 
+> **Actualización 2026-12-02 — el primer punto está superado.** El silencio no
+> era el DAC ignorando el slot izquierdo: el ADC entrega la muestra en un slot
+> que **alterna** entre capturas, y duplicar siempre `slot0→slot1` borraba las
+> tomas derechas. El reproductor `audio music` **no hace downmix**:
+> `system/mp3.c` entrega estéreo de 16 bits a 48 kHz y se escribe tal cual. La
+> explicación vigente y las pruebas están en
+> [`09-audio-mono-reproductor.md`](09-audio-mono-reproductor.md). Lo de las
+> vueltas del anillo bajo carga (segundo punto) sigue siendo una hipótesis
+> aparte.
+
 Dos causas, una ya casi demostrada:
 
 * **El ES8311 es mono y reproduce SOLO el slot derecho.**  Lo dice el propio
@@ -87,10 +103,11 @@ miniatura JPEG, lectura del touch, `sleep(50)` bajo carga, primera pasada de
 FAT de un ELF.  Salida: la tabla de costes que decide que se toca en R3 y R5.
 (Recoge las tareas #141, #80 y #100.)
 
-**R2 -- audio correcto.**  Confirmar el slot con `/mus/rsolo.mp3`; downmix
-estereo->mono en la ruta MP3; volumen por defecto al abrir; medir
-`huecos` con la interfaz delante.  Al final, el reproductor suena a la cancion,
-no al canal.
+**R2 -- audio correcto (hecho 2026-12-02).** La causa era el slot mono alterno,
+no el DAC ignorando un canal; el downmix ya no hace falta (el MP3 entrega
+estéreo y se escribe tal cual). `audio music` es el reproductor; queda medir
+`huecos` con la interfaz delante.  Ver
+[`09-audio-mono-reproductor.md`](09-audio-mono-reproductor.md).
 
 **R3 -- el salto de rendimiento.**  Flush asincrono: que el blit del GPSPI2
 vaya por DMA (out_ch) y `lv_disp_flush_ready()` se llame al terminar, de modo
@@ -107,8 +124,8 @@ con el ui-kit y sirve de
 demo.  Sin motor web: HTML es la metafora, no el codigo.
 
 **R5 -- rehacer las apps sobre el ui-kit.**  Galeria (miniaturas cacheadas y
-paginadas, primero con los numeros de R1), musica (downmix de R2 + contador de
-huecos visible), voz.  Una por una, cada una validada en placa.
+paginadas, primero con los numeros de R1), musica (reproductor `audio music` de
+R2 + contador de huecos visible), voz.  Una por una, cada una validada en placa.
 
 **R6 -- estabilidad.**  El trap #142 de musica (`mepc=0x3d094540` fuera de toda
 imagen, `ra` basura: parece una direccion de retorno corrompida, a medir con el

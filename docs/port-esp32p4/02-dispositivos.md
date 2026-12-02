@@ -24,14 +24,19 @@ el resumen operativo y las cuatro cosas que hay que saber para no romperla.
 - **48 kHz, 16 bits, 2 slots estéreos ⇒ 4 B/trama, 192.000 B/s**
   ([include/audio.h:11-16](../../include/audio.h#L11-L16)). No hay cabeceras ni
   decodificación dentro del driver: un WAV o PCM crudo se normaliza **antes** de escribir
-  (`shell/xsh_audio.c`). MP3/AAC/MP2 necesitan decodificador — no existe (punto 17 de tu
-  lista; análisis en [05-roadmap-y-conf.md](05-roadmap-y-conf.md#mp3)).
+  (`shell/xsh_audio.c`). El MP3 lo decodifica `system/mp3.c` (minimp3) antes de
+  escribir; `audio music` lo usa sin bloquear la shell. AAC/MP2/OGG siguen sin
+  decodificador (ver [05-roadmap-y-conf.md](05-roadmap-y-conf.md#mp3)).
 - `write(fd, buf, n)` encola tramas en el anillo de PSRAM y **duerme** si se llena (ese
   sueño es lo que sostiene los 192 kB/s). `read(fd, buf, n)` **no espera**: entrega lo que
   el motor ya cerró, `0` si va a media trama.
-- **Quirk mono (arreglado y validado al oído)**: el ES8311 de esta placa solo reproduce
-  bien si la **misma** trama va en los dos slots. Un audio mono hay que duplicarlo por
-  frame antes de escribir, no por bloque.
+- **Mono: el slot cambia entre capturas (causa raíz corregida).** El ADC del ES8311
+  entrega la muestra en **un solo slot**, izquierdo o derecho, y el slot depende del
+  flanco con el que arranca el RX del I2S. Duplicar siempre `slot0 → slot1` borraba las
+  tomas que caían a la derecha. Ahora `v_dup_mono()` y `audio rec` eligen **por frame**
+  la mitad de mayor amplitud y la copian a los dos slots
+  ([detalle y pruebas](09-audio-mono-reproductor.md#1-silencio-intermitente-al-reproducir-la-voz-causa-raíz)).
+  `audio rec` imprime `pico izq / der` para ver en qué slot cayó cada toma.
 
 ### Qué escribe quién
 
@@ -97,7 +102,15 @@ audio                    estado (codec, relojes, salida, dB, flujo)
 audio vol N / mute / unmute / gain N / pga N
 audio clocks [off]       arranca/para relojes y mide BCLK
 audio tone HZ [ms] [vol]  audio play fich | rec SEG | loop
+audio music F [VOL]       MP3 en segundo plano (80 % por defecto)
+audio music stop | music  parar / estado del reproductor
 ```
+
+El reproductor MP3 no bloqueante vive en `shell/xsh_audio.c` y usa el
+decodificador del kernel (`system/mp3.c`, minimp3): crea una hebra de 32 KB a
+`SHELL_CMDPRIO` y vuelve al prompt. Un solo tema a la vez, sin seek/pausa, y el
+FS no está protegido durante la reproducción. Detalle en
+[09-audio-mono-reproductor.md](09-audio-mono-reproductor.md#2-reproductor-mp3-no-bloqueante-audio-music).
 
 ---
 
@@ -124,8 +137,8 @@ Dos huecos que conviene saber (para el punto 21 del ULP y para el §"wake"):
 - `PWR_KEY` = **GPIO49** está definido en `include/board.h` y **nunca se lee** en ningún
   sitio del árbol: el botón físico no hace nada en Xinu.
 - No hay interrupción de wake. `TP_INT` (interrupción del touch) tampoco se usa como wake;
-  el panel sondea. Todo el dash es por sondeo (`p4demoTask`), lo que explica parte de la
-  carga del core0.
+  el panel sondea. El dash activo (`ui-dash`) y `p4demoTask` sondean, lo que explica
+  parte de la carga del core0.
 
 Regresión mínima antes de dar nada por cerrado (AGENTS §4):
 `i2c scan` → `0x18` ES8311, `0x34` AXP2101, `0x36` (aparcado, no tocar), `0x38` FT6336U;
@@ -134,6 +147,10 @@ Regresión mínima antes de dar nada por cerrado (AGENTS §4):
 ---
 
 ## 3. lcd (LCD0 · ST7796 320×480 por SPI2) y framebuffer + LVGL (punto 8)
+
+> **Actualización 2026-12-02:** LVGL ya está en `lvgl/` y el panel activo
+> `ui-dash` lo usa; `p4demoTask` sigue como panel alternativo. Los pasos 1–3 de
+> esta sección son el **análisis original** (2026-11-04), no pendientes.
 
 ### Cómo está hoy
 
@@ -181,8 +198,9 @@ Riesgos que hay que decir en voz alta:
   FPS. Con frame buffer en RAM el cuello pasa a ser el bus SPI, no el dibujo. Para
   animaciones reales hace falta **LCD_CAM/DMA2D/PPA** (el P4 tiene aceleradores 2D; solo
   existen sus cabeceras HAL, `include/hal/…`, sin driver).
-- El panel lo usa `p4demoTask` (creada desde `system/main.c:73`). Una GUI LVGL sería **una
-  hebra nueva que se adueña del panel**, no un parche del demo.
+- El panel lo usa `ui-dash` (LVGL), arrancado por `/boot.bc`; `p4demoTask` queda como
+  panel alternativo. Una GUI LVGL es **una hebra que se adueña del panel**, no un
+  parche del demo.
 
 ---
 

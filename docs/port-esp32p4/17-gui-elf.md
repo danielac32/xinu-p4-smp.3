@@ -1,11 +1,17 @@
 # GUI sobre apps ELF cargadas
 
+> **Estado 2026-12-02: documento de trabajo (2026-11-05).** El cargador ELF y
+> las apps C siguen vivos; la hoja de ruta gráfica actual está en
+> [10-gui-ruta.md](10-gui-ruta.md) y el catálogo/estado en
+> [04-elf-java-apps.md](04-elf-java-apps.md). Lo que aquí dice "hoy" puede haber
+> cambiado.
+
 Estado del camino *kernel con cargador ELF + LVGL + apps en C*, a 2026-11-05.
 Es un documento de trabajo: qué se hizo, qué hay ahora, cómo se compila y qué
 no funciona.  El SDK mínimo (sin cabecera de exports: solo includes del
 kernel) está en `examples/p4-elfsdk/apps/ejemplo/`; la decisión de
 hacer el launcher en C y no en Java, en
-[docs/port-esp32p4/04-elf-java-apps.md](docs/port-esp32p4/04-elf-java-apps.md).
+[docs/port-esp32p4/04-elf-java-apps.md](04-elf-java-apps.md).
 
 ## 1. El cargador ELF (`system/elfload.c`)
 
@@ -16,7 +22,7 @@ medidos en placa y documentados en la cabecera del fichero:
 2. coloca las secciones `SHF_ALLOC` en un bloque de PSRAM respetando
    `sh_addralign`, y pone a cero la `.bss`;
 3. resuelve los símbolos UND por nombre contra
-   [system/exports.c](system/exports.c) — 1133 entradas: `printf`, `memset`,
+   [system/exports.c](../../system/exports.c) — 1133 entradas: `printf`, `memset`,
    `psram_malloc`, `millis`, `control`, unas mil de LVGL;
 4. aplica los cinco tipos de relocación que salen del SDK
    (`R_RISCV_32`, `HI20`, `LO12_I`, `CALL`, `CALL_PLT`) y **aborta con
@@ -29,14 +35,14 @@ medidos en placa y documentados en la cabecera del fichero:
    `int main(int argc, char *argv[])` — C estándar, sin trampolines (auipc+jalr
    cubre los 1,2 GB que hay de PSRAM directa al texto del kernel).
 
-API: `elf_load()` [system/elfload.c:316](system/elfload.c#L316),
+API: `elf_load()` [system/elfload.c:316](../../system/elfload.c#L316),
 `elf_load_file()`:741, `elf_call()`:810, `elf_release()`:875,
 `elf_run_file()`:886.  Lado shell: `elfrun`
-([shell/xsh_elfrun.c](shell/xsh_elfrun.c)).
+([shell/xsh_elf.c](../../shell/xsh_elf.c)).
 
 **Arranque**: `main()` crea `workspaceTask` (32 KB de pila) y esa hebra hace un
 único `elf_run_file("/elf/workspace.elf", 0, NULL, &codigo)`
-([system/main.c:85](system/main.c#L85)).  Desde tu cambio de hoy, eso va
+([system/main.c:85](../../system/main.c#L85)).  Desde tu cambio de hoy, eso va
 **antes** del `netboot`.  El launcher no retorna: si retorna, la hebra muere y
 sube la shell.
 
@@ -48,8 +54,8 @@ es la que está en primer plano por construcción.
 
 ## 2. LVGL en el kernel
 
-LVGL **8.3.11** ([lvgl/lvgl.h:16](lvgl/lvgl.h#L16)), compilado como componente
-residente, con el puerto en [device/lvgl/lvglport.c](device/lvgl/lvglport.c):
+LVGL **8.3.11** ([lvgl/lvgl.h:16](../../lvgl/lvgl.h#L16)), compilado como componente
+residente, con el puerto en [device/lvgl/lvglport.c](../../device/lvgl/lvglport.c):
 
 - hebra residente `lvglui` (creada por `lvglInit`, pila de 8 KB) que llama a
   `lv_timer_handler()` cada 5 ms; **esa hebra es la única que refresca**.
@@ -62,8 +68,8 @@ residente, con el puerto en [device/lvgl/lvglport.c](device/lvgl/lvglport.c):
   silencio y **se traga el primer dedo** del despertar (`wakeSwallow`), más el
   `lv_obj_invalidate(lv_scr_act())` al encender porque durante el apagado el
   flush tiraba los buffers.
-- letra de filesystem **'S'** sobre fat_filelib ([device/lvgl/lvglfs.c](device/lvgl/lvglfs.c))
-  y `LV_USE_SJPG 1` ([lvgl/lv_conf.h:91](lvgl/lv_conf.h#L91)): los JPEG entran
+- letra de filesystem **'S'** sobre fat_filelib ([device/lvgl/lvglfs.c](../../device/lvgl/lvglfs.c))
+  y `LV_USE_SJPG 1` ([lvgl/lv_conf.h:91](../../lvgl/lv_conf.h#L91)): los JPEG entran
   con `lv_img_set_src(img, "S:/thm/t01.jpg")`, decodificados por franjas.
 - espejo del fotograma completo (`lvgl_shadow`, 307.200 B en PSRAM) copiado fila
   a fila en el flush; lo lee `examples/p4shot.py` para sacar capturas por HTTP.
@@ -72,10 +78,10 @@ residente, con el puerto en [device/lvgl/lvglport.c](device/lvgl/lvglport.c):
 
 | magnitud | valor | de dónde sale |
 |---|---|---|
-| SCLK del panel | **20 MHz, una línea** | [device/lcd-esp32p4/lcdhw.h:84](device/lcd-esp32p4/lcdhw.h#L84) |
+| SCLK del panel | **20 MHz, una línea** | [device/lcd-esp32p4/lcdhw.h:84](../../device/lcd-esp32p4/lcdhw.h#L84) |
 | frame completo por el cable | **122,9 ms** | 320×480×2 B × 8 / 20 MHz |
-| tamaño de ráfaga | **64 B** (4800 por frame) | [lcdhw.h:138](device/lcd-esp32p4/lcdhw.h#L138), [lcdSpi.c:112](device/lcd-esp32p4/lcdSpi.c#L112) |
-| overhead por ráfaga | ~5-10 µs de CPU (16 palabras W0..W15 + polling del bit `USR` + byte-swap píxel a píxel desde PSRAM) | [st7796.c:412](device/lcd-esp32p4/st7796.c#L412) |
+| tamaño de ráfaga | **64 B** (4800 por frame) | [lcdhw.h:138](../../device/lcd-esp32p4/lcdhw.h#L138), [lcdSpi.c:112](../../device/lcd-esp32p4/lcdSpi.c#L112) |
+| overhead por ráfaga | ~5-10 µs de CPU (16 palabras W0..W15 + polling del bit `USR` + byte-swap píxel a píxel desde PSRAM) | [st7796.c:412](../../device/lcd-esp32p4/st7796.c#L412) |
 | **frame completo real** | **~150-180 ms → techo ~8 fps** | suma de lo anterior |
 | una franja de 320×40 | ~10 ms de cable | 25.600 B |
 
@@ -161,13 +167,13 @@ a `make` y mandar el `.elf`.
 |---|---|
 | launcher | rejilla con scroll global, barra de estado (WiFi + batería leídas del kernel), dock HOME/TAREAS, apagado a los 2 min **verificado en placa** (`screenOff=1`, `idleOffMs=120000`).  Mal: el botón HOME sale resaltado cuando ya estás en home; las miniaturas de background no existen (E2); el dock está lleno de `hola2..hola9.elf` que son residuo de pruebas. |
 | galería | monta rejilla 3×3 de `/thm` (96×96) y visor de `/img` (300×400).  **Prácticamente inservible**: la imagen grande no se ve bien y el `sjpg` por franjas es lento. |
-| música | lista de `/mus` con duración, barra de progreso, anterior/pausa/siguiente.  **No funciona bien** y le falta lo pedido: la línea de espectro no existe.  El MP3 no suena (no hay decodificador con pérdida en el driver — tarea #117); solo WAV PCM 16 bits. |
+| música | lista de `/mus` con duración, barra de progreso, anterior/pausa/siguiente.  **No funciona bien** y le falta lo pedido: la línea de espectro no existe.  La app solo reproduce WAV PCM 16 bits; el MP3 ya suena por el kernel con `audio music` (ver [09-audio-mono-reproductor.md](09-audio-mono-reproductor.md)), pero esta app aún no lo usa. |
 | voz | lista de `/rec`, selector 5/10/20 s, nivel por pico y guardado en `/rec/gNN.wav`.  **No es lo pedido**: se pidió botón mantener=grabar / soltar=parar y reproducir. |
 
 El dedo no se puede validar desde el PC: las gestas de sensibilidad (toque vs
 scroll, despertar tragado) necesitan pasada de dedo humana.  La referencia que
 sí funciona y conviene mirar antes de seguir es
-[shell/p4demoTask.c](shell/p4demoTask.c) — 2038 líneas que pintan **a mano sobre
+[shell/p4demoTask.c](../../shell/p4demoTask.c) — 2038 líneas que pintan **a mano sobre
 el framebuffer**, sin árbol de widgets, y por eso se ve fluida.
 
 ## 5. Pendientes reales
@@ -179,6 +185,6 @@ el framebuffer**, sin árbol de widgets, y por eso se ve fluida.
   repintado en situ.
 - **MP3 real** (#117) y **espectro** (haría falta una FFT en el device o en la
   app).
-- Documentación: el §7 de [AGENTS.md](AGENTS.md) y este mismo documento
+- Documentación: el §7 de [AGENTS.md](../../AGENTS.md) y este mismo documento
   describen la etapa anterior; la referencia canónica del SDK es ahora
   `examples/p4-elfsdk/apps/ejemplo/`.

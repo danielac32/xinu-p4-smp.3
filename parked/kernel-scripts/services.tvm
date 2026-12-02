@@ -1,0 +1,18 @@
+# services.tvm - arranque manual de los servicios registrados en main.c.
+#
+# La VM solo conoce start/wait/stop/status/list.  No sabe que es SSH, HTTP
+# ni UDP: traduce el nombre al registro de system/services.c.
+#
+# Recompilar en la placa:
+#     tinycc /services.tvm -o /services.bc
+
+print "=== Servicios Xinu P4 ==="
+
+print "sshd       -> ", start("sshd")
+print "telnetd    -> ", start("telnetd")
+print "httpd      -> ", start("httpd")
+print "udpserver  -> ", start("udpserver")
+print "seguridad  -> ", start("seguridad")
+
+print "--- estado ---"
+list()

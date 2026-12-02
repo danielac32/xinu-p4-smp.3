@@ -1,9 +1,13 @@
 # El segundo núcleo HP del ESP32-P4 (core1) en este kernel
 
-Documento de diseño. **El API de la sección 4 está dibujado, no implementado**:
-hoy el core1 está aparcado y no ejecuta nada. Lo que sí está implementado y
-verificado en placa es el aparcado formal (pila propia + `mtvec` + testigo), que
-es la base sobre la que se monta todo lo demás.
+> **Estado 2026-12-02: histórico.** El SMP real ya está implementado y core1
+> ejecuta hebras Xinu (BKL, afinidad, dos colas e IPI). Este documento conserva
+> el análisis de hardware y el diseño de la API de buzón, que **no** es el
+> camino que se tomó. Estado corriente: `AGENTS.md` §4 y
+> [01-memoria-nucleos.md](01-memoria-nucleos.md) §5.1.
+
+Documento de diseño **original (2026-10-30)**. El API de la sección 4 está
+dibujado, no implementado; se conserva como referencia.
 
 ---
 
@@ -12,20 +16,20 @@ es la base sobre la que se monta todo lo demás.
 Cadena de arranque:
 
 1. El SBL inicializa el SoC y **libera core1 de reset** apuntándolo a su propio
-   `.L_core1` ([machine/sbl/boot.S:45-56](machine/sbl/boot.S)): escribe
+   `.L_core1` ([machine/sbl/boot.S:45-56](../../machine/sbl/boot.S)): escribe
    `BOOT_ADDR_HP_CORE1` (0x50110164), setea el bit 4 de `SOC_CLK_CTRL0`
    (0x500E6014) y limpia el bit 8 de `HP_RST_EN0` (0x500E60C0).
 2. Los dos harts caen en el mismo sitio: `__kernel_entry_point` = 0x40005000,
-   `_start` del kernel ([machine/sbl/boot.S:64-66](machine/sbl/boot.S)).
+   `_start` del kernel ([machine/sbl/boot.S:64-66](../../machine/sbl/boot.S)).
 3. `reset_handler` lee `mhartid` y, si no es 0, salta a `park`
-   ([loader/platforms/esp32p4/start.S:92](loader/platforms/esp32p4/start.S#L92)).
-4. `park` ([start.S:150-180](loader/platforms/esp32p4/start.S#L150-L180)) le da la
+   ([loader/platforms/esp32p4/start.S:92](../../loader/platforms/esp32p4/start.S#L92)).
+4. `park` ([start.S:150-180](../../loader/platforms/esp32p4/start.S#L150-L180)) le da la
    pila que el SBL no le puso (`sp = _core1stk_end`), apaga `mstatus.MIE`, le
    pone su propio `mtvec` y entra en un bucle `wfi`. Antes de dormirse escribe un
    testigo `{0xC0DE1234, mhartid, sp}` en `_core1stk`.
 5. Esa pila vive en su propia sección de 2 KB, `.core1stk`, detrás de `.bss` y
    antes de `_end`
-   ([compile/platforms/esp32p4/ld.script:115-122](compile/platforms/esp32p4/ld.script#L115-L122)),
+   ([compile/platforms/esp32p4/ld.script:115-122](../../compile/platforms/esp32p4/ld.script#L115-L122)),
    para que ni el borrado de `.bss` de core0 ni el heap de L2MEM la toquen.
 
 Comprobación en placa (sin JTAG), con el kernel flasheado:
@@ -49,8 +53,8 @@ desde `call_start_cpu0()`, que corre en ambos harts) pone `mtvec`/`mtvt` en
 `call_start_cpu1()`, que corre en core0 para soltar al secundario, hace lo propio
 con los de core0 en [:214-219](file:///home/daniel/esp-idf/components/esp_system/port/cpu_start.c#L214-L219).
 Ninguno de los dos puede configurar el hart vecino escribiendo el CSR. |
-| Bloque CLIC | **por hart, con alias** | Desde *cualquier* hart, `P4_CLIC_BASE` ([include/esp32p4.h:146](include/esp32p4.h#L146)) = 0x20800000 apunta al CLIC del **hart que ejecuta**, y `+0x10000` (0x20810000) al del **otro**. Lo documenta IDF con `DUALCORE_CLIC_CTRL_OFF = 0x10000` ([interrupt_reg.h:17-26](file:///home/daniel/esp-idf/components/soc/esp32p4/include/soc/interrupt_reg.h#L17-L26), [clic_reg.h:15-18](file:///home/daniel/esp-idf/components/soc/esp32p4/include/soc/clic_reg.h#L15-L18)). Nuestro `clic.c` sólo usa la alias actual, o sea la de core0. |
-| Matriz de enrutado ETS → línea CLIC | **por hart** | Las dos bases ya están definidas: `INTERRUPT_CORE0_BASE` 0x500D6000 e `INTERRUPT_CORE1_BASE` 0x500D6800 ([include/esp32p4.h:73-74](include/esp32p4.h#L73-L74)). `enable_irq()` escribe en la de core0 ([system/platforms/esp32p4/clic.c:104-116](system/platforms/esp32p4/clic.c#L104-L116)). |
+| Bloque CLIC | **por hart, con alias** | Desde *cualquier* hart, `P4_CLIC_BASE` ([include/esp32p4.h:146](../../include/esp32p4.h#L146)) = 0x20800000 apunta al CLIC del **hart que ejecuta**, y `+0x10000` (0x20810000) al del **otro**. Lo documenta IDF con `DUALCORE_CLIC_CTRL_OFF = 0x10000` ([interrupt_reg.h:17-26](file:///home/daniel/esp-idf/components/soc/esp32p4/include/soc/interrupt_reg.h#L17-L26), [clic_reg.h:15-18](file:///home/daniel/esp-idf/components/soc/esp32p4/include/soc/clic_reg.h#L15-L18)). Nuestro `clic.c` sólo usa la alias actual, o sea la de core0. |
+| Matriz de enrutado ETS → línea CLIC | **por hart** | Las dos bases ya están definidas: `INTERRUPT_CORE0_BASE` 0x500D6000 e `INTERRUPT_CORE1_BASE` 0x500D6800 ([include/esp32p4.h:73-74](../../include/esp32p4.h#L73-L74)). `enable_irq()` escribe en la de core0 ([system/platforms/esp32p4/clic.c:104-116](../../system/platforms/esp32p4/clic.c#L104-L116)). |
 | Excepciones en modo CLIC | — | No se indexan: el hart salta a `MTVEC[31:6] << 6`, un único handler (por eso `_vector_table` del IDF es una sola instrucción con `.balign 0x40`, [vectors_clic.S:41-56](file:///home/daniel/esp-idf/components/riscv/vectors_clic.S#L41-L56)). Sí se indexan las interrupciones: vector en `mtvt + 4*irq`. |
 | `mtime`/`mtimecmp` (CLINT) | reloj compartido | `clkcount()`/`clkupdate()` tienen un único consumidor. Ver 7.4. |
 | Periféricos (UART, SPI, SDIO, GPIO) | compartidos | Dos harts sobre el mismo `uarttab`/buffer = corrupción. Un periférico por hart sí es seguro. |
@@ -70,15 +74,15 @@ un segundo planificador.
 
 - Usar semáforos, colas ni `readylist` desde los dos harts. Xinu protege sus
   secciones críticas con `disable()`/`restore()` sobre el `mstatus.MIE` **local**
-  ([system/resched.c:45](system/resched.c#L45)): cada hart apaga sus
+  ([system/resched.c:45](../../system/resched.c#L45)): cada hart apaga sus
   interrupciones, no las del vecino, y los dos entran a la vez.
 - Llamar a nada del runtime: `printf`/`kprintf` (tty + `uarttab`), `stkget` /
   `memget` / `psram_*` (heap único), `create`/`resched`/`sleep`, drivers.
 - Compartir el handler de una IRQ: `p4_irq_entry` despacha contra
   `interruptVector[]` global y `resdefer` global
-  ([device/uart-esp32p4/uartInterrupt.c:65](device/uart-esp32p4/uartInterrupt.c#L65)).
+  ([device/uart-esp32p4/uartInterrupt.c:65](../../device/uart-esp32p4/uartInterrupt.c#L65)).
 - Suponer `cpuid`: es un global que `_start` fija a 0
-  ([start.S:144-146](loader/platforms/esp32p4/start.S#L144-L146)).
+  ([start.S:144-146](../../loader/platforms/esp32p4/start.S#L144-L146)).
 
 ## 4. API propuesta
 
@@ -242,7 +246,7 @@ int core1_take_trap(uint32_t *cause, uint32_t *epc)
 ### 4.3 El otro extremo, en `start.S`
 
 `park` se queda igual hasta el testigo, y se reemplaza el bucle `loop:`
-([start.S:177-181](loader/platforms/esp32p4/start.S#L177-L181)). Los offsets van
+([start.S:177-181](../../loader/platforms/esp32p4/start.S#L177-L181)). Los offsets van
 en un bloque `.equ` y **deben casar con `struct core1_block`**:
 
 ```asm
@@ -340,9 +344,9 @@ if (core1_run(fib_core1, (void *)(uintptr_t)40, 8192) == OK)
 ### 4.5 Dónde puede vivir el bloque (esto no es un detalle)
 
 `reset_handler` bifurca a `park` en su segunda instrucción
-([start.S:91-92](loader/platforms/esp32p4/start.S#L91-L92)), mucho antes del
+([start.S:91-92](../../loader/platforms/esp32p4/start.S#L91-L92)), mucho antes del
 bucle que copia `.data` y del que limpia `.bss`
-([start.S:103-122](loader/platforms/esp32p4/start.S#L103-L122)). Consecuencias,
+([start.S:103-122](../../loader/platforms/esp32p4/start.S#L103-L122)). Consecuencias,
 en este orden:
 
 - **En `.data` no**: core1 entraría al bucle leyendo una L2MEM que core0 todavía
@@ -354,7 +358,7 @@ en este orden:
   testigo, así que el `magic` desaparece y `core1_bringup()` da `SYSERR` sobre
   un core1 perfectamente vivo.
 - **En una sección `NOLOAD` propia, sí** — igual que ya se hizo con la pila de
-  aparcado ([ld.script:110-122](compile/platforms/esp32p4/ld.script#L110-L122)).
+  aparcado ([ld.script:110-122](../../compile/platforms/esp32p4/ld.script#L110-L122)).
   Ninguno de los dos bucles de arranque la toca, core1 la pone a cero en `park`
   antes de publicar nada, y core0 no la mira hasta ver `magic`. Es el mismo
   razonamiento que dejó la pila fuera de `.bss`.
@@ -411,7 +415,7 @@ No está verificado en este proyecto. Cada core tiene su caché y L2MEM/PSRAM se
 acceden a través de ella. Ya hay un precedente: la tabla `mtvt` tuvo que ir a
 `.rodata` (flash) porque la CLIC la lee sin pasar por la coherencia del
 data-cache y, escrita en L2MEM, "lee cero"
-([system/platforms/esp32p4/clic.c:67-78](system/platforms/esp32p4/clic.c#L67-L78)).
+([system/platforms/esp32p4/clic.c:67-78](../../system/platforms/esp32p4/clic.c#L67-L78)).
 
 Prueba de 20 minutos antes que nada: core0 pone un flag en L2MEM, core1 lo copia
 a otro campo del bloque, con y sin `fence`. Si core1 no lo ve, el bloque de
@@ -443,8 +447,8 @@ aunque no se use.
 ### 7.4 El timer es único
 
 `mtimecmp` es un registro compartido y `clkhandler()` es su único consumidor
-([system/clkinit.c:58](system/clkinit.c#L58),
-[system/clkhandler.c:29](system/clkhandler.c#L29)). Para que core1 tenga su tick
+([system/clkinit.c:58](../../system/clkinit.c#L58),
+[system/clkhandler.c:29](../../system/clkhandler.c#L29)). Para que core1 tenga su tick
 hace falta saber si el P4 expone un `mtimecmp` por hart (o el CSR equivalente),
 cosa que en este proyecto no está comprobada. Sin eso, core1 no puede tener su
 propio `sleep()`/timer y debe trabajar por encargo.
@@ -478,11 +482,11 @@ las estructuras del kernel. Xinu upstream no trae ninguna de esas capas.
 
 ## 9. Referencias
 
-- Este árbol: [machine/sbl/boot.S](machine/sbl/boot.S),
-  [machine/sbl/SBL.ld](machine/sbl/SBL.ld),
-  [loader/platforms/esp32p4/start.S](loader/platforms/esp32p4/start.S),
-  [system/platforms/esp32p4/clic.c](system/platforms/esp32p4/clic.c),
-  [compile/platforms/esp32p4/ld.script](compile/platforms/esp32p4/ld.script).
+- Este árbol: [machine/sbl/boot.S](../../machine/sbl/boot.S),
+  [machine/sbl/SBL.ld](../../machine/sbl/SBL.ld),
+  [loader/platforms/esp32p4/start.S](../../loader/platforms/esp32p4/start.S),
+  [system/platforms/esp32p4/clic.c](../../system/platforms/esp32p4/clic.c),
+  [compile/platforms/esp32p4/ld.script](../../compile/platforms/esp32p4/ld.script).
 - ESP-IDF local, fuente fiable de registros del P4:
   [`soc/clic_reg.h`](file:///home/daniel/esp-idf/components/soc/esp32p4/include/soc/clic_reg.h),
   [`soc/interrupt_reg.h`](file:///home/daniel/esp-idf/components/soc/esp32p4/include/soc/interrupt_reg.h),

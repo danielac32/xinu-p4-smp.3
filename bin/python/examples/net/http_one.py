@@ -1,0 +1,15 @@
+import socket
+srv=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
+srv.bind(('0.0.0.0',8080))
+srv.listen(1)
+print('listen')
+c,a=srv.accept()
+print('accept',a)
+req=c.recv(512)
+print('req', len(req))
+body='hola desde xinu python\n'
+resp='HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s' % (len(body),body)
+c.send(resp)
+c.close()
+srv.close()
+print('done')

@@ -18,6 +18,7 @@
 #include <device.h>
 #include <lcd.h>
 #include <touch.h>
+#include <power.h>
 
 /* Primitivas directas del panel (device/lcd-esp32p4/st7796.c). */
 extern void lcdPanelFill(uint16_t color);
@@ -84,15 +85,17 @@ static void do_reset(void)
     volatile uint32_t *reg = (volatile uint32_t *)0x50111014UL;
     volatile uint32_t spin;
 
-    /* Antes solo se escribia HPCORE0_SW_RESET (bit 13).  Si el trap
-     * ocurria en core1, el core0 se reiniciaba pero el SoC no: por eso
-     * la pantalla azul se quedaba colgada.  Disparamos ambos cores. */
+    /* Primero el PMIC: los bits de reset de coreno siempre reinician el
+     * SoC completo si el trap ocurre en el otro core.  AXP2101 0x10[1]
+     * hace un soft reset real de la placa. */
+    (void)power_reset();
+
+    /* Si el PMIC no responde, ultimo recurso: ambos cores. */
     *reg = (1UL << 13) | (1UL << 29);
     for (spin = 0; spin < 4000000UL; spin++)
     {
         asm volatile("nop");
     }
-    *reg = (1UL << 13) | (1UL << 29);
     for (;;)
     {
         asm volatile("nop");
@@ -111,7 +114,7 @@ static void delay_crash(volatile uint32_t loops)
  * opcionales y usar la misma fuente que el scheduler.  1.8e9 ticks son
  * ~5 s a 360 MHz. */
 extern uint64_t mtime64_public(void);
-#define CRASH_REBOOT_TICKS 1800000000ULL
+#define CRASH_REBOOT_TICKS 180000000ULL
 #define CRASH_REBOOT_GUARD 0x7FFFFFFFUL
 
 /**

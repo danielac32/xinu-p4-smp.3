@@ -1,0 +1,39 @@
+# watchdog.tvm - vigila servicios registrados y los reinicia si caen.
+#
+# No sabe que es SSH, HTTP ni UDP: solo pregunta por nombres al registro de
+# system/main.c.  sleep() evita el busy-wait entre pasadas.
+#
+# Recompilar en la placa:
+#     tinycc /watchdog.tvm -o /watchdog.bc
+
+print "=== watchdog servicios ==="
+
+var vueltas = 0
+while vueltas < 3 {
+    if status("sshd") != 0 {
+        print "sshd caido; reiniciando"
+        start("sshd")
+    }
+    if status("telnetd") != 0 {
+        print "telnetd caido; reiniciando"
+        start("telnetd")
+    }
+    if status("httpd") != 0 {
+        print "httpd caido; reiniciando"
+        start("httpd")
+    }
+    if status("udpserver") != 0 {
+        print "udpserver caido; reiniciando"
+        start("udpserver")
+    }
+    if status("seguridad") != 0 {
+        print "seguridad caido; reiniciando"
+        start("seguridad")
+    }
+
+    sleep(5000)
+    vueltas = vueltas + 1
+}
+
+print "=== watchdog fin ==="
+list()

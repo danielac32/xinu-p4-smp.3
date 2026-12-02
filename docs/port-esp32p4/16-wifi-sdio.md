@@ -1,8 +1,13 @@
 # WiFi sobre el ESP32-C6 (esp_hosted) en el slot SDIO 1 del P4
 
-Estado de la fase W2 del port, qué está medido en placa, qué hipótesis quedaron
-descartadas y dónde sigue el bloqueo. Este documento es el punto de partida para
-retomar sin repetir experimentos ya hechos.
+> **Estado 2026-12-02: documento de fase.** El WiFi/C6 ya está operativo
+> (`netboot`, DHCP, ping, HTTP); el estado corriente está en
+> [03-red-y-wifi.md](03-red-y-wifi.md). Este texto conserva la investigación del
+> bloqueo de la fase de datos del CMD53 y las medidas de esa etapa.
+
+Estado de la fase W2 del port en su momento, qué se midió en placa, qué
+hipótesis quedaron descartadas y dónde estaba el bloqueo. Se conserva para no
+repetir experimentos; el WiFi ya funciona en el árbol actual.
 
 Placa: Waveshare ESP32-P4-WIFI6-Touch-LCD-3.5 (ESP32-P4 + ESP32-C6 como
 coprocesador WiFi corriendo firmware slave de `esp_hosted`).
@@ -16,7 +21,7 @@ cabecera sale del SDK bare-metal.
 ## 1. Cómo se construye, se flashea y se prueba
 
 ```sh
-cd /home/daniel/xinu-p4.2/compile && make
+cd /home/daniel/xinu-p4-smp/compile && make
 make ESPTOOL=/home/daniel/esp-idf-py/bin/esptool flashxinu
 /home/daniel/esp-idf-py/bin/python /tmp/p4time.py "wifi fn1" "ls"
 ```
@@ -62,7 +67,7 @@ Dos cosas que costaron tiempo y que ya están fijadas con evidencia:
 Reloj global del bloque: `HP_SYS_CLKRST.peri_clk_ctrl02` (`reg_sdio_ls_clk_edge_*`,
 4 bits cada campo → divisor válido 1..16 → mínimo 160/16 = 10 MHz). Ahora es
 programable en tiempo de ejecución: `sdSetHostDiv()` en
-[device/sdmmc-esp32p4/sdHw.c:481](file:///home/daniel/xinu-p4.2/device/sdmmc-esp32p4/sdHw.c#L481),
+[device/sdmmc-esp32p4/sdHw.c:481](file:///home/daniel/xinu-p4-smp/device/sdmmc-esp32p4/sdHw.c#L481),
 y `sd_host_khz` informa de él.
 
 ### Enquistamiento compartido (medido)
@@ -73,7 +78,7 @@ puede ni cambiar de reloj y `ls` devuelve el directorio vacío hasta reiniciar.
 Ni `sdControllerInit()` (solo resetea si los bits de `CTRL` vienen ya alzados) ni
 los reseteos parciales de `sdDataAbort()` lo despejan. La única salida es un
 reset forzado `CTRL = CONTROLLER|FIFO|DMA`: `sdBlockReset()` en
-[device/sdmmc-esp32p4/sdHw.c:590](file:///home/daniel/xinu-p4.2/device/sdmmc-esp32p4/sdHw.c#L590).
+[device/sdmmc-esp32p4/sdHw.c:590](file:///home/daniel/xinu-p4-smp/device/sdmmc-esp32p4/sdHw.c#L590).
 
 ---
 
@@ -84,7 +89,7 @@ reset forzado `CTRL = CONTROLLER|FIFO|DMA`: `sdBlockReset()` en
 de la región de identificación del CCCR. El reloj del slot se pone **dentro de la
 única ventana legal** (tras el reset del C6 y antes del CMD5, con DAT0 aún
 libre): `sdioEnumerateAt()` en
-[device/sdio-esp32p4/sdioProbe.c:389](file:///home/daniel/xinu-p4.2/device/sdio-esp32p4/sdioProbe.c#L389).
+[device/sdio-esp32p4/sdioProbe.c:389](file:///home/daniel/xinu-p4-smp/device/sdio-esp32p4/sdioProbe.c#L389).
 
 **Canal de control de la función 1** — intacto en la pasada de transporte:
 
@@ -96,7 +101,7 @@ libre): `sdioEnumerateAt()` en
   (`new_packet=1`), `PACKET_LEN=0x0000001a` (26 bytes),
   `TOKEN_RDATA=0x00141000` (token=20). Esos valores salen del C6, no de caché.
 * Con el C6 retenido en reset (`sdioC6HoldReset()`,
-  [sdioProbe.c:233](file:///home/daniel/xinu-p4.2/device/sdio-esp32p4/sdioProbe.c#L233))
+  [sdioProbe.c:233](file:///home/daniel/xinu-p4-smp/device/sdio-esp32p4/sdioProbe.c#L233))
   `STATUS.data_busy` pasa de 1 a 0: el bit sigue de verdad a la línea DAT0 del
   esclavo, así que **la entrada DAT0 del slot 1 conduce**.
 
@@ -141,7 +146,7 @@ Lectura de la tabla:
 ### Descartado con medición, no volver a probar
 
 1. **Índices de señal de la matriz GPIO del slot 1.** `SDIO_SIG_CLK..D3 = 0..5`
-   ([sdioProbe.c:43](file:///home/daniel/xinu-p4.2/device/sdio-esp32p4/sdioProbe.c#L43))
+   ([sdioProbe.c:43](file:///home/daniel/xinu-p4-smp/device/sdio-esp32p4/sdioProbe.c#L43))
    coinciden con `soc/gpio_sig_map.h` del SDK (`SD_CARD_CCLK_2=0`, `CCMD_2=1`,
    `CDATA0_2..CDATA3_2=2..5`, y `slot_gpio_sig[1]` en `core/soc/esp32p4/sdmmc_periph.c`).
    El CLK no tiene `PAD_IN` y `sdioRoute()` no lo enruta como entrada: correcto.
@@ -190,13 +195,13 @@ Ramas alternativas, por si (a) se descarta:
 
 | Fichero | Qué es |
 |---|---|
-| [device/sdmmc-esp32p4/sdHw.c](file:///home/daniel/xinu-p4.2/device/sdmmc-esp32p4/sdHw.c) | motor del slot 0 generalizado a dos slots: `sdTransferSlot` (línea 1085), `sdBlockReset` (590), `sdSetHostDiv` (481), `sdBusState` (443) |
-| [device/sdmmc-esp32p4/sdhost.h](file:///home/daniel/xinu-p4.2/device/sdmmc-esp32p4/sdhost.h) | mapa de registros del SDHOST, masks de error `SD_IRQ_*`/`SD_IDSTS_*`, plan de reloj |
-| [device/sdio-esp32p4/sdioProbe.c](file:///home/daniel/xinu-p4.2/device/sdio-esp32p4/sdioProbe.c) | W1: pads/routeo a la matriz, reset del C6, enumeración en la ventana legal |
-| [device/sdio-esp32p4/sdioFn1.c](file:///home/daniel/xinu-p4.2/device/sdio-esp32p4/sdioFn1.c) | W2: sonda de transporte de la función 1 (`fn1ProbeOnce` 558,CMD53 171, envoltorio con escalera de relojes 1033, restauración del slot 0) |
-| [device/sdio-esp32p4/espHostedSdio.c](file:///home/daniel/xinu-p4.2/device/sdio-esp32p4/espHostedSdio.c) | port verbatim de `esp_hosted_sdio.c` (attach, RPC, cola C2H/H2C) — aún no es el camino que ejercita `wifi fn1` |
-| [include/sdio.h](file:///home/daniel/xinu-p4.2/include/sdio.h) | interfaz pública de la sonda |
-| [shell/xsh_wifi.c](file:///home/daniel/xinu-p4.2/shell/xsh_wifi.c) | comandos `wifi probe / fn1 / diag` |
+| [device/sdmmc-esp32p4/sdHw.c](file:///home/daniel/xinu-p4-smp/device/sdmmc-esp32p4/sdHw.c) | motor del slot 0 generalizado a dos slots: `sdTransferSlot` (línea 1085), `sdBlockReset` (590), `sdSetHostDiv` (481), `sdBusState` (443) |
+| [device/sdmmc-esp32p4/sdhost.h](file:///home/daniel/xinu-p4-smp/device/sdmmc-esp32p4/sdhost.h) | mapa de registros del SDHOST, masks de error `SD_IRQ_*`/`SD_IDSTS_*`, plan de reloj |
+| [device/sdio-esp32p4/sdioProbe.c](file:///home/daniel/xinu-p4-smp/device/sdio-esp32p4/sdioProbe.c) | W1: pads/routeo a la matriz, reset del C6, enumeración en la ventana legal |
+| [device/sdio-esp32p4/sdioFn1.c](file:///home/daniel/xinu-p4-smp/device/sdio-esp32p4/sdioFn1.c) | W2: sonda de transporte de la función 1 (`fn1ProbeOnce` 558,CMD53 171, envoltorio con escalera de relojes 1033, restauración del slot 0) |
+| [device/sdio-esp32p4/espHostedSdio.c](file:///home/daniel/xinu-p4-smp/device/sdio-esp32p4/espHostedSdio.c) | port verbatim de `esp_hosted_sdio.c` (attach, RPC, cola C2H/H2C) — aún no es el camino que ejercita `wifi fn1` |
+| [include/sdio.h](file:///home/daniel/xinu-p4-smp/include/sdio.h) | interfaz pública de la sonda |
+| [shell/xsh_wifi.c](file:///home/daniel/xinu-p4-smp/shell/xsh_wifi.c) | comandos `wifi probe / fn1 / diag` |
 
 Fases siguientes, en orden: W2 (esto) → W3 lwIP sobre `lwip_hosted` (ojo:
 `third_party/lwip` del SDK está **vacío**; hay que decidir fuente antes de
@@ -206,8 +211,8 @@ escribir) → W4 conectar/DHCP → W5 aplicación que demuestre conectividad.
 
 ## 6. Notas de campo
 
-* La tarea `p4demoTask` que sustituye al dash en `system/main.c` es del dueño del
-  árbol: no quitar ni reordenar.
+* Las tareas de panel (`ui-dash` y `p4demoTask`) son del dueño del árbol: no
+  quitar ni reordenar.
 * Tras cualquier prueba de WiFi hay que correr `ls` y confirmar que la microSD
   sigue viva; la propia sonda ya lo imprime (`firma=0x55aa -> microSD VIVA`).
 * Los valores que se reportan por consola salen del periférico o del slave, nunca

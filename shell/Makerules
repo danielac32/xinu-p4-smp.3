@@ -9,7 +9,7 @@ C_FILES = shell.c lexan.c getopt.c fsutil.c lcd_cube.c lcd_plasma.c
 
 # General shell commands
 C_FILES += xsh_clear.c xsh_date.c xsh_echo.c xsh_exit.c xsh_help.c \
-           xsh_reset.c xsh_shutdown.c xsh_sleep.c xsh_uptime.c xsh_tinycc.c xsh_tinyvm.c
+           xsh_reset.c xsh_shutdown.c xsh_sleep.c xsh_uptime.c xsh_tinycc.c xsh_tinyvm.c xsh_python.c
 
 # Processes commands
 C_FILES += xsh_kill.c xsh_ps.c xsh_svc.c xsh_sem.c xsh_mon.c xsh_smp.c xsh_stack.c xsh_ktest.c

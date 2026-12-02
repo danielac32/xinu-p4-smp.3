@@ -90,6 +90,9 @@ int es8311_get_mic_pga(void);
  * 191 = 0 dB, 200 = +4,5 dB. */
 int es8311_get_mic_volume(void);
 
+/* Dump de regs clave para depuracion. */
+void es8311_dump_key_regs(void);
+
 /* Estado de la ruta leido del codec: bit0 = PGA encendido, bit1 = entrada
  * diferencial seleccionada, bit2 = ADC con volumen.  SYSERR si no responde. */
 int es8311_mic_status(void);

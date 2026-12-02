@@ -22,6 +22,7 @@
 
 #define AXP_REG_COMMON_CONFIG 0x10U  /* RWAC: bit0 PWROFF, bit1 reset SoC    */
 #define AXP_COMMON_SOFT_PWROFF 0x01U
+#define AXP_COMMON_SOFT_RESET  0x02U
 
 #define AXP_REG_STATUS1     0x00U   /* RO: VBUS, BATFET, bateria presente    */
 #define AXP_REG_STATUS2     0x01U   /* RO: cargador y corriente de bateria   */
@@ -107,6 +108,21 @@ bool power_shutdown(void)
     req.buf = &cfg;
     req.len = 1;
 
+    return OK == control(I2C0, I2C_CTRL_WRITE_REG8, AXP2101_ADDR, (long)&req);
+}
+
+/* Reset por software del AXP2101: registro 0x10 bit 1. */
+bool power_reset(void)
+{
+    uint8_t cfg;
+    struct i2c_req req;
+
+    if (!pmic || !axp_read(AXP_REG_COMMON_CONFIG, &cfg, 1))
+        return false;
+    cfg |= AXP_COMMON_SOFT_RESET;
+    req.reg = AXP_REG_COMMON_CONFIG;
+    req.buf = &cfg;
+    req.len = 1;
     return OK == control(I2C0, I2C_CTRL_WRITE_REG8, AXP2101_ADDR, (long)&req);
 }
 

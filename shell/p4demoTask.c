@@ -985,7 +985,22 @@ static void v_dup_mono(uint8_t *data, uint32_t length)
 {
     uint32_t i;
 
+    /* El ADC del ES8311 es mono y el slot donde cae puede cambiar entre
+     * tomas.  Copiar siempre el izquierdo borraba la grabacion cuando el
+     * dato caia a la derecha: sonaba a silencio de forma intermitente aunque
+     * el pico de la toma fuera bueno.  Se elige por trama la mitad de mayor
+     * amplitud y se replica a las dos. */
     for (i = 0U; i + 3U < length; i += 4U) {
+        int16_t l = (int16_t)((uint16_t)data[i] |
+                              ((uint16_t)data[i + 1U] << 8));
+        int16_t r = (int16_t)((uint16_t)data[i + 2U] |
+                              ((uint16_t)data[i + 3U] << 8));
+        int32_t la = (l < 0) ? -(int32_t)l : (int32_t)l;
+        int32_t ra = (r < 0) ? -(int32_t)r : (int32_t)r;
+        int16_t mono = (la >= ra) ? l : r;
+
+        data[i] = (uint8_t)((uint16_t)mono & 0xFFU);
+        data[i + 1U] = (uint8_t)((uint16_t)mono >> 8);
         data[i + 2U] = data[i];
         data[i + 3U] = data[i + 1U];
     }
@@ -1129,7 +1144,6 @@ static void v_play(uint32_t length)
         v_error = "No se pudo iniciar la salida";
         return;
     }
-
     last_meter = p_now();
     last_touch = last_meter;
 
@@ -1177,6 +1191,7 @@ static void v_play(uint32_t length)
 
     control(p_audio, AUDIO_CTRL_STREAM_WAIT, 0, 0);
     control(p_audio, AUDIO_CTRL_STREAM, 0, 0);
+
 }
 
 static void v_run(void)
@@ -1194,7 +1209,10 @@ static void v_run(void)
     }
 
     v_error = NULL;
+    control(p_audio, AUDIO_CTRL_MUTE, 0, 0);
     control(p_audio, AUDIO_CTRL_VOLUME, 80, 0);
+    control(p_audio, AUDIO_CTRL_MIC_GAIN, 7, 0);
+    control(p_audio, AUDIO_CTRL_MIC_PGA, 10, 0);
 
     length = v_record();
 

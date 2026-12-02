@@ -1,12 +1,42 @@
-Xinu-P4.2 documentation
-========================
+Documentación Xinu ESP32-P4
+===========================
 
-- `xinu-p4-dashboard.html`: tablero general del port (estado, memoria, núcleos, dispositivos, red, ELF/Java, syscheck, conf.c, roadmap).
-- `manual/`: manual técnico en profundidad (port RISC-V/ESP32-P4, kernel, build/linker/memoria, devices, FS, WiFi/red, shell, ELF/PSRAM, ejemplos/launcher/apps, manual LVGL). Abrir `manual/index.html` (o `index.html` en esta carpeta).
+Punto de entrada único del port ESP32-P4:
 
-Notas operativas (medidas en placa / diseño)
---------------------------------------------
-- **Launcher e íconos lentos al cargar (5 apps):** los íconos son JPEG (`/apps/<app>/icon.jpg`) mostrados por LVGL vía `S:`+SJPG (decode software) y se leen/decodifican desde SD en core0, uno a uno, por eso no aparecen juntos. Mover `lvglui` a core1 no es la solución práctica: LVGL no es reentrante, las apps llaman su API desde core0 bajo `lvgl_lock` (monitor no SMP-safe) y core1 no corre el runtime Xinu (API de buzón dibujada, no implementada; ver `README_CORE1.md`). La mejora real es **cachear los íconos ya decodificados en PSRAM como bitmap RGB565** (una vez, al escanear `/apps/*/app.txt`) o guardarlos pre-convertidos como `.bin` RGB565 para saltar el decode JPEG. ~18 KB por ícono 96x96 RGB565.
-- **LCD y DMA:** el flush LVGL va por SPI2/GPSPI2 PIO. Se probó AXI-DMA (SPI2 está en AXI-GDMA 0x5008A000, `peri_out_sel`=1 `gpspi_2`, canal OUT 0) con secuencia tipo referencia, pero no se estabilizó (`blit DMA fallo, PIO` + fallback); quedó en PIO. Para reintentar: imitar el patrón I2S — reservar desc/buffer en páginas PSRAM `NOLOAD` del linker (no heap/BSS), CPU por `0x88` directo y DMA por `0x48`, `fence rw,rw` antes de ceder `owner`. Audio (AHB-DMA↔I2S0, `.audioshare`) es la referencia que funciona.
+- **`port-esp32p4/00-indice.md`**: índice del port, estado medido en placa y
+  documentos 01–17. **Empieza por aquí.**
+- `manual/`: manual técnico en HTML (plataforma, kernel, build/linker/memoria,
+  devices, FS, WiFi/red, shell, ELF/PSRAM, ejemplos/launcher/apps, LVGL).
+  Abrir `manual/index.html`.
+- `xinu-p4-dashboard.html`: tablero general del port (estado, memoria, núcleos,
+  dispositivos, red, ELF/Java, syscheck, conf.c, roadmap).
 
-Development info: `./development/Documentation.rst` (si aplica).
+El manual y el dashboard son **instantáneas**; si hay contradicción manda
+`port-esp32p4/00-indice.md` + `../AGENTS.md`.
+
+Herramientas: [`../tools/README.md`](../tools/README.md) (`xsh.py`, `p4audio.py`,
+toolchains).
+
+Documentos del port (en `port-esp32p4/`)
+----------------------------------------
+- `01-memoria-nucleos.md` … `08-smp.md`: análisis por área.
+- `09-audio-mono-reproductor.md`: bug del slot mono y `audio music`.
+- `10-gui-ruta.md`: hoja de ruta del entorno gráfico.
+- `11-lcd-boot.md`: LCD como pantalla de arranque.
+- `12-scc-tcc.md`: estado de `scc`/TCC dentro de Xinu.
+- `13-ssh-sftp.md`: SSH y SFTP.
+- `14-httpd-archivos.md`: subir/gestionar archivos por HTTP.
+- `15-core1-diseno.md`, `16-wifi-sdio.md`, `17-gui-elf.md`: **diseño
+  histórico**; llevan aviso de estado al principio.
+
+Notas operativas
+----------------
+- Audio: el silencio intermitente era el slot mono del ES8311 cambiando entre
+  capturas; se corrige duplicando por frame la mitad de mayor amplitud. El
+  reproductor `audio music F [VOL]` usa minimp3 en el kernel, en una hebra, y
+  no bloquea la shell. Ver `port-esp32p4/09-audio-mono-reproductor.md`.
+- Launcher e íconos lentos: los íconos son JPEG decodificados por software
+  desde la SD; la mejora es cachearlos como RGB565 en PSRAM. Ver
+  `port-esp32p4/04-elf-java-apps.md` y `port-esp32p4/10-gui-ruta.md`.
+- LCD y DMA: el flush LVGL va por SPI2/GPSPI2 PIO; AXI-DMA no se estabilizó.
+  La referencia que funciona es el AHB-DMA de audio (`.audioshare`).

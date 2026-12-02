@@ -13,7 +13,7 @@
 /* Size contstants */
 #define SHELL_BUFLEN  160       /**< length of general buffer           */
 #define SHELL_MAXTOK  32        /**< maximum tokens per line            */
-#define SHELL_CMDSTK  16384      /**< size of command proc. stack        */
+#define SHELL_CMDSTK  32768      /**< size of command proc. stack        */
 #define SHELL_CMDPRIO 20        /**< command process priority           */
 
 /* Message constants */
@@ -161,6 +161,7 @@ shellcmd xsh_test(int, char *[]);
 shellcmd xsh_syscheck(int, char *[]);
 shellcmd xsh_tinycc(int, char *[]);
 shellcmd xsh_tinyvm(int, char *[]);
+shellcmd xsh_python(int, char *[]);
 shellcmd xsh_seguridad(int, char *[]);
 shellcmd xsh_uiapp(int, char *[]);
 shellcmd xsh_https(int, char *[]);

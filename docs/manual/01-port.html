@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>I — Port a ESP32-P4 (machine, RISC-V, platform, loader) | Manual Xinu-P4.2</title>
+<title>I — Port a ESP32-P4 (machine, RISC-V, platform, loader) | Manual Xinu ESP32-P4</title>
 <style>
 :root{--paper:#f4ecd8;--paper2:#efe4c8;--ink:#2b2118;--muted:#6b5a46;--rule:#c4b08a;--accent:#7a3e1d;--accent2:#1f4e5f;--hi:#fff8e6;--mono:"Courier New",Courier,ui-monospace,monospace;--serif:Georgia,"Times New Roman",Times,serif}
 *{box-sizing:border-box}html{background:#d8ccb4}body{margin:0 auto;max-width:1140px;background:var(--paper);color:var(--ink);font:15.5px/1.68 var(--serif);padding:0 0 28px}
@@ -36,12 +36,12 @@ table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0;background
 <ul>
 <li><b>Machine mode</b> en core0. <code>mtvec</code> en modo vectored/CLIC (tabla de excepciones | 3) para síncronas; <b>IRQs vectorizan por HW</b> vía <code>mtvt</code> + CLIC (<code>clic_init</code> en <code>platforminit</code>). <code>enable()</code> levanta <code>mstatus.MIE</code>.</li>
 <li><b>Trampas:</b> el stub guarda registros en <code>trap_frame_t</code> y llama <code>trap_handler</code>. <code>ecall</code> (mcause 11): avanza <code>mepc+=4</code> y <code>frame-&gt;a0 = syscall_dispatch(frame)</code>. Excepción no manejada: vuelca estado, intenta identificar ELF (<code>elf_quien</code>) y detiene (<code>halt</code>).</li>
-<li><b>FPU:</b> habilitada al arrancar (<code>FS</code>, <code>fcsr</code> limpio) y <b>preservada en cada cambio de contexto</b> (<code>f0-f31+fcsr</code>) — necesario para código float (p. ej. minimp3). El kernel trabaja sin coma flotante por regla del proyecto; la FPU es para casos concretos. Core1 aparcado no la usa hoy.</li>
+<li><b>FPU:</b> habilitada al arrancar (<code>FS</code>, <code>fcsr</code> limpio) y <b>preservada en cada cambio de contexto</b> (<code>f0-f31+fcsr</code>) — necesario para código float (p. ej. minimp3). El kernel trabaja sin coma flotante por regla del proyecto; la FPU es para casos concretos (minimp3). Con SMP real, el guardado es por hebra en ambos cores.</li>
 <li><b>Exclusión:</b> <code>disable/restore</code> actúan sobre <code>mstatus.MIE</code> del hart local. <b>No son SMP-safe</b> entre núcleos.</li>
 </ul>
 
 <h2>3. Core0, core1 y memoria compartida</h2>
-<p>El SBL suelta ambos harts al mismo entry. Core0 corre Xinu; core1 salta a <code>park</code> (pila propia <code>.core1stk</code> fuera de <code>.bss</code>, testigo legible con <code>memdump</code>) y queda en <code>wfi</code>. CSRs de trap/estado son por hart; la matriz de interrupciones tiene ventanas por core; <code>mtime/mtimecmp</code> es compartido; periféricos y memoria (L2MEM/PSRAM) compartidos con matices de caché. <b>El runtime no es SMP</b>: no hay planificador Xinu en core1. Modelo futuro: coprocesador de tarea fija con buzón (API dibujada, no implementada; ver <code>README_CORE1.md</code>). Si core1 hiciera DMA + FPU, requiere habilitar FPU, aislamiento de cache y sincronización explícita (fences/ventanas directas/un dueño por periférico).</p>
+<p>El SBL suelta ambos harts al mismo entry. Core0 corre Xinu; core1 arranca en <code>park</code> y, desde el SMP real (2026-11-16), entra al planificador como un hart más: BKL, afinidad fija, dos colas e IPI. CSRs de trap/estado son por hart; la matriz de interrupciones tiene ventanas por core; <code>mtime/mtimecmp</code> es compartido; periféricos y memoria (L2MEM/PSRAM) compartidos con matices de caché. El estado corriente está en <code>AGENTS.md</code> §4 y <code>docs/port-esp32p4/01-memoria-nucleos.md</code> §5.1; el diseño original, en <code>docs/port-esp32p4/15-core1-diseno.md</code> (histórico).</p>
 
 <h2>4. <code>platforminit</code>, <code>nulluser</code> y servicios</h2>
 <p><code>nulluser</code> llama <code>platforminit</code> → <code>sysinit</code> → <code>enable</code> → <code>ready(create(main,...), RESCHED_YES)</code> y entra en bucle <code>sleep(SEC_1)</code>. <code>sysinit</code> arma <code>memlist</code> (heap L2MEM), <code>thrtab</code>/hilo nulo, semáforos/monitores, <code>sdmmcBusInit</code>, buffer pools, <code>readylist</code>, reloj, mailboxes, <b>inicializa todos los dispositivos</b> (<code>devtab[].init</code>) y, si hay red, <code>netInit</code>. El heap del kernel vive en L2MEM (<code>_l2mem_free_start/_end</code> hasta <code>_l2mem_free_end</code>, dejando libres 64 KB altos para ROM). <b>Nota reloj:</b> <code>P4_TIMER_FREQ</code> declarado 360 MHz vs ~320 MHz real → tiempos ~9/8 largos (medido, no corregido).</p>

@@ -3,6 +3,10 @@
 Cifras sacadas del enlazado actual (`riscv64-unknown-elf-size -A compile/xinu.elf`,
 `nm compile/xinu.elf`, `ls -l compile/xinu.boot`) el 2026-11-04. No redondeadas.
 
+> **Actualización 2026-12-02:** las cifras y el mapa de abajo son de esa foto.
+> Con SMP/LVGL cambiaron (`.core1stk` 8 KB, `.bss` ~168 KB, heap L2MEM menor);
+> usa `size -A`/`nm` para el build actual. El análisis de core1 está en §5.1.
+
 ---
 
 ## 1. Cadena de arranque, en orden real
@@ -27,13 +31,14 @@ BootROM (rom)  ──lee cabecera──▶  0x2000 flash: SBL  ──copia a HP_
 2. El SBL inicializa PSRAM y MMU y suelta los dos núcleos HP. Los **dos harts caen en el
    mismo sitio**: `__kernel_entry_point = 0x40005000`, que es `_start` del kernel
    ([machine/sbl/boot.S:64-66](../../machine/sbl/boot.S)).
-3. `reset_handler` lee `mhartid` y aparca al que no es 0
+3. `reset_handler` lee `mhartid` y manda al `park` al que no es 0
    ([loader/platforms/esp32p4/start.S:92](../../loader/platforms/esp32p4/start.S#L92)).
-4. El core1 se queda en `wfi` con pila, `mtvec` y testigo propios
-   (`.core1stk`, 2 KB en L2MEM). Verificado en placa con
-   `memdump -C 0x4ff3f5d0 16` → `34 12 de c0 01 00 00 00 …` (magic `0xC0DE1234`, hart 1).
-   **La dirección sale de `nm compile/xinu.elf | grep _core1stk`**; con el build de hoy
-   es `0x4FF3F5D0`.
+4. El core1 espera en `park` con pila, `mtvec` y testigo propios (`.core1stk`,
+   hoy 8 KB en L2MEM). Core0 lo libera escribiendo `_core1stk+12`
+   (`system/initialize.c`); entonces core1 habilita FPU y salta a
+   `core1_smp_entry`, que crea su idle y entra al planificador.
+   **La dirección sale de `nm compile/xinu.elf | grep _core1stk`**; en el build
+   del 2026-12-02 es `0x4FF49500`.
 5. `ulp_boot()` ([machine/sbl/ulp_boot.c:29-45](../../machine/sbl/ulp_boot.c)) escribe la
    entrada del LP core en `ULP_ENTRY_POINT_REG = 0x50110028`, habilita
    `LP_CPU_SLP_STALL_EN`/`LP_CPU_SLP_RESET_EN`, pide sleep y levanta por software.
@@ -76,8 +81,8 @@ RAM. Eso es lo que limita qué se puede reprogramar en caliente (ver §5 y
 0x4FF00000 │ .l2reserve   131.072 B │ ── BANDERA FANTASMA: no hay celdas aquí (caché L2)
 0x4FF20000 │ .vectors / .data   492 │
 0x4FF20200 │ .bss          127.952 B│
-0x4FF3F5D0 │ .core1stk       2.048 B│
-0x4FF3FDD0 │ heap L2MEM    459.312 B│ ← `getmem()`/pilas de hebra
+0x4FF3F5D0 │ .core1stk       2.048 B│  (foto 2026-11-04; hoy 8 KB en 0x4FF49500)
+0x4FF3FDD0 │ heap L2MEM    459.312 B│ ← `getmem()`/pilas de hebra (foto)
 0x4FFB0000 │ ROM de arranque  64 KB │ tabla de despacho de caché en 0x4FFBFFD8, pila ROM en 0x4FFBCFC0
 0x4FFC0000 └────────────────────────┘
 ```
@@ -134,8 +139,8 @@ rompe el contrato —mover el LP a `LP_SRAM`— está en
 | zona | cuentas | uso |
 |---|---|---|
 | **L2MEM útil** | **576 KB** de celdas reales | 768 KB declarados − 128 KB fantasma − 64 KB ROM |
-| · ya ocupado | ~130,5 KB | `.data` 492 + `.bss` 127.952 + `.core1stk` 2.048 (`.vectors` son 0 B de tamaño, la tabla real está en `.l2reserve`-después) |
-| · **heap L2MEM** | **459.312 B ≈ 448 KB** | de `0x4FF3FDD0` a `0x4FFB0000`; aquí van las pilas de hebra |
+| · ya ocupado | ~130,5 KB (foto) | `.data` 492 + `.bss` 127.952 + `.core1stk` 2.048 (`.vectors` son 0 B de tamaño, la tabla real está en `.l2reserve`-después). Hoy: `.bss` ~168 KB y `.core1stk` 8 KB |
+| · **heap L2MEM** | **459.312 B ≈ 448 KB** (foto) | de `0x4FF3FDD0` a `0x4FFB0000`; hoy empieza en `_l2mem_free_start` (`0x4FF4B500`) |
 | **PSRAM** | **31,8 MB** | 32 MB − 1 MB ULP − ~156 KB de anillos compartidos |
 | · **heap PSRAM** | **33.329.152 B de span** (`0x48027000`…`0x49F00000`) | lo que devuelve `psram_freemem()` es algo menos, por las cabeceras `memblock` |
 | **HP_TCM** | 8 KB | ocupada por el SBL; nada del kernel debería ir ahí |
@@ -211,44 +216,39 @@ Regla operativa para este port:
 
 ### 5.1 Core1 (HP secundario)
 
-Estado: **aparcado con orden**, no ejecuta nada. El diseño completo está en
-[README_CORE1.md](../../README_CORE1.md) (secciones 4-7); aquí va el resumen operativo y
-las tres trampas que hay que conocer antes de intentarlo.
+Estado: **SMP real, en producción**. Core1 ejecuta hebras Xinu normales con el
+mismo planificador que core0: BKL (`disable()`/`restore()`), afinidad fija
+(`create_on(core, ...)`), dos colas de listos e IPI. No hay migración en
+caliente: `cpu_home` se fija al crear y no cambia.
 
-Lo que **sí** está verificado: hart 1 despierta, se pone su pila (`.core1stk`, 2 KB),
-apaga `mstatus.MIE`, pone su `mtvec` y entra en `wfi`, dejando el testigo
-`{0xC0DE1234, 1, sp}`.
+Lo que está verificado en placa (2026-11-16, `smp status` + `smp stress`):
 
-Lo que decide si merece la pena:
+- tick preemptivo de core1 por **SYSTIMER target1** (fuente ETS 54 → línea CLIC
+  30, `attr SHV 0x01`); `mtimecmp1` no entrega IRQ en este P4;
+- `kill()` remoto por IPI, `ready()`/`resched` bajo BKL, contadores `cpu_ticks`
+  y `cpu_cycles` por hart;
+- `ps` muestra la columna CPU con ventana de 1 s;
+- `smp stress` (sleep/sem/msg/mem/fat/mixed en ambos cores): **0 fallos**;
+- HTTP concurrente + ping + lanzar/cerrar app: 12/12 y 10/10, 0 traps.
 
-| recurso | alcance | consecuencia |
+El análisis de hardware y el diseño original están en
+[08-smp.md](08-smp.md) y [15-core1-diseno.md](15-core1-diseno.md), ambos
+**históricos**: lo que describen como "propuesta" ya está implementado. El
+estado fino y los pendientes SMP-safe están en [`AGENTS.md` §4](../../AGENTS.md).
+
+| recurso | alcance | consecuencia hoy |
 |---|---|---|
-| `mtvec`, `mtvt`, `mstatus`, `mepc`, `mie` | **por hart** | core0 no puede configurar las trampas de core1; cada hart programa las suyas al entrar en C |
-| CLIC | por hart **con alias** | `P4_CLIC_BASE = 0x20800000` es el CLIC del hart que ejecuta; `+0x10000` (`0x20810000`) es el del otro (`DUALCORE_CLIC_CTRL_OFF`). `clic.c` solo usa la ventana local |
-| matriz ETS→línea | por hart | `INTERRUPT_CORE0_BASE 0x500D6000`, `INTERRUPT_CORE1_BASE 0x500D6800` (`include/esp32p4.h:73-74`); `enable_irq()` escribe solo en la de core0 |
-| `mtime`/`mtimecmp` | compartido | un solo consumidor: Xinu. Core1 no puede usar `clkcount()` para sus ticks |
-| periféricos | compartidos | dos harts sobre el mismo `uarttab`/buffer = corrupción. **Un periférico por hart** sí es seguro |
-| L2MEM/PSRAM | compartidas, **caché por core** | hay que `fence` en ambas direcciones; los datos que se pasen deben vivir en la ventana sin caché o respaldarse |
+| `mtvec`, `mtvt`, `mstatus`, `mepc`, `mie` | **por hart** | cada hart programa los suyos; core0 no configura los de core1 |
+| CLIC | por hart **con alias** | `P4_CLIC_BASE = 0x20800000` es el del hart que ejecuta; `+0x10000` el del otro. Core1 inicializa el suyo |
+| matriz ETS→línea | por hart | `INTERRUPT_CORE0_BASE` 0x500D6000, `INTERRUPT_CORE1_BASE` 0x500D6800 |
+| `mtime`/`mtimecmp` | compartido | core1 usa SYSTIMER target1, no `mtimecmp1` |
+| periféricos | compartidos | un dueño por periférico; los drivers compartidos van bajo BKL |
+| L2MEM/PSRAM | compartidas, **caché por core** | la L1-D es única; la L1-I sí es por core. `elf_cache_sync()` cubre el caso ELF |
 
-Modelo realista y acotado (el que propone README_CORE1 §4): core1 ejecuta **una única
-función sin reentrar en el runtime Xinu** — solo MMIO y memoria compartida — encargada
-por core0 con un `struct core1_block {magic, hartid, stack_top, entry, arg, req_seq,
-ack_seq, done_seq}` en LP_SRAM o PSRAM, con `core1_fence()`. Nada de `printf`, nada de
-`sleep`, nada de `getbuf`.
-
-Qué tarea darle, en orden de utilidad para este proyecto:
-1. **`esp_hosted_poll()` + SDIO del C6**: es un bucle de sondeo puro, sin llamadas al
-   runtime, y es exactamente lo que hoy roba ciclos del core0 y de la shell. El candado
-   del bus (`sdmmcBusLock()`) tendría que pasar a un candado compartido entre harts, o el
-   bloque SDHOST asignado en exclusiva a un hart.
-2. **PCM → I2S** (mezcla/reproductor): el anillo ya vive en PSRAM; un hart dedicado que
-   consuma muestras deja libre al core0 para la GUI.
-3. **Un segundo `netRecv`** — descartado: `netRecv` llama a la pila Xinu entera
-   (`netGetbuf`, `ipInput`, `tcpNext`, `resched`), no es código aislable.
-
-Lo que **no** puedes hacer hoy sin tocar `start.S`, `clic.c` y `ctxsw.S`: ejecutar hebras
-de Xinu en core1. El planificador es de un solo procesador (`prqhead[]` único, sin lock)
-y `create()`/`ready()` asumen que quien los llama es el hart que ejecuta hebras.
+Pendiente de auditoría SMP-safe (no explotado hoy): `bufget()` hace `wait()`
+bajo BKL, `s_ctrl`/`s_ctx.tx_frame` de esp_hosted sin lock común, lecturas de
+`thrtab[]` en `taskmon/ps` sin BKL, `panicstk` global y CLIC de core1 sin
+`clic_init()` completo. Ver `AGENTS.md` §4.
 
 ### 5.2 ULP (core LP-RISC-V)
 

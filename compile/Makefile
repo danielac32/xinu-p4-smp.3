@@ -94,7 +94,7 @@ LDFLAGS := --static --gc-sections
 # Set default external libraries.  Embedded Xinu is, of course, stand-alone and
 # ordinarily does not need to be linked to any external libraries; however,
 # platformVars can add -lgcc to this if needed by the platform.
-LDLIBS  :=
+LDLIBS  := ../tools/micropython/ports/xinu/build/libmicropython.a
 
 # Set default include directories.  platformVars can add additional directories
 # to this if really needed.

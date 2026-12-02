@@ -13,6 +13,7 @@
 
 #include <clock.h>
 #include <device.h>
+#include <stdio.h>
 #include <board.h>
 #include <i2c.h>
 #include "es8311.h"
@@ -577,13 +578,8 @@ bool es8311_stop_mic(void)
         return false;
     }
 
-    if (!reg_write(ES_REG_ADC17, 0U) ||
-        !reg_write(ES_REG_SYS14, 0U) ||
-        !reg_update(ES_REG_SYS0E, ES_BIT(6), ES_BIT(6)))
-    {
-        return false;
-    }
-
+    /* No apagar PGA/ADC: el ciclo power-down/up provoca capturas a cero
+     * intermitentes. Mantener ruta configurada; DMA/I2S ya se detienen. */
     mic = false;
     return true;
 }
@@ -670,4 +666,19 @@ int es8311_mic_status(void)
         st |= 0x4;
     }
     return st;
+}
+
+
+void es8311_dump_key_regs(void)
+{
+    static const uint8_t regs[] = {0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0A,0x0D,0x0E,0x12,0x13,0x14,0x15,0x16,0x17,0x1C,0x31,0x32,0x37,0x45};
+    uint32_t i;
+    uint8_t v;
+    if (!codec) { printf("es8311: no codec\n"); return; }
+    printf("es8311 regs:");
+    for (i = 0; i < sizeof(regs)/sizeof(regs[0]); i++) {
+        if (reg_read(regs[i], &v)) printf(" %02x=%02x", regs[i], v);
+        else printf(" %02x=??", regs[i]);
+    }
+    printf("\n");
 }

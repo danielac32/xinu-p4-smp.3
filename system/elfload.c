@@ -112,7 +112,13 @@
 #define P_RISCV_32          1           /* numero binutils                          */
 #define P_RISCV_CALL        18
 #define P_RISCV_CALL_PLT    19
+#define P_RISCV_PCREL_HI20  23  /* auipc, diff = S + A - P             */
+#define P_RISCV_PCREL_LO12  24  /* addi,  pareja con PCREL_HI20        */
 #define P_RISCV_HI20        26
+#define P_RISCV_BRANCH      16
+#define P_RISCV_JAL         17
+#define P_RISCV_LO12_S      28
+#define P_RISCV_RELAX       51  /* marcador de binutils: no hace nada */
 #define P_RISCV_LO12_I      27
 
 /** Secciones que se detallan en el volcado; mas de ese numero, solo censo.  Una
@@ -251,6 +257,34 @@ static unsigned int elf_patch_hi20(unsigned int instr, unsigned int valor)
 static unsigned int elf_patch_lo12(unsigned int instr, unsigned int valor)
 {
     return (instr & 0x000FFFFFU) | ((valor & 0xFFFU) << 20);
+}
+
+/* B-type: imm[12]->31, imm[10:5]->30:25, imm[4:1]->11:8, imm[11]->7 */
+static unsigned int elf_patch_branch(unsigned int instr, unsigned int valor)
+{
+    return (instr & 0x00FFF07FU) |
+           ((valor >> 12 & 1U) << 31) |
+           ((valor >> 5 & 0x3FU) << 25) |
+           ((valor >> 1 & 0xFU) << 8) |
+           ((valor >> 11 & 1U) << 7);
+}
+
+/* J-type: imm[20]->31, imm[10:1]->30:21, imm[11]->20, imm[19:12]->19:12 */
+static unsigned int elf_patch_jal(unsigned int instr, unsigned int valor)
+{
+    return (instr & 0x00000FFFU) |
+           ((valor >> 20 & 1U) << 31) |
+           ((valor >> 1 & 0x3FFU) << 21) |
+           ((valor >> 11 & 1U) << 20) |
+           ((valor >> 12 & 0xFFU) << 12);
+}
+
+/* S-type (store): imm[11:5]->31:25, imm[4:0]->11:7 */
+static unsigned int elf_patch_lo12_s(unsigned int instr, unsigned int valor)
+{
+    return (instr & 0x00FFF07FU) |
+           ((valor & 0x1FU) << 7) |
+           ((valor & 0xFE0U) << 20);
 }
 
 /** Soltar lo que se haya llegado a reservar en un elf_load() que falla. */
@@ -593,6 +627,50 @@ static int elf_load(const void *imagen, unsigned long len, const char *etiqueta,
                     parches++;
                     break;
 
+                case P_RISCV_PCREL_HI20:
+                    /* AUIPC de TCC: diff relativa al PC de esta instruccion. */
+                    diff = (unsigned int)((int)(S + A) - (int)sitio);
+                    *pal = elf_patch_hi20(*pal, diff);
+                    parches++;
+                    break;
+
+                case P_RISCV_PCREL_LO12:
+                    /* El addend apunta a la reposicion HI20 hermana (TCC).
+                     * El PC que cuenta es el del AUIPC, no el del ADDI. */
+                    {
+                        unsigned int k;
+                        /* TCC pone el offset del HI20 en el VALOR del simbolo
+                         * anonimo de esta relocacion, no en el addend. */
+                        unsigned int hi_ofs = (s < nsym) ? sym[s].st_value : 0U;
+                        unsigned int S2 = S, A2 = 0;
+                        int encontrada = FALSE;
+
+                        for (k = 0; k < sh[i].sh_size / sizeof(Elf32_Rela); k++)
+                        {
+                            if (rela[k].r_offset == hi_ofs &&
+                                ELF32_R_TYPE(rela[k].r_info) == P_RISCV_PCREL_HI20)
+                            {
+                                unsigned int s2 = ELF32_R_SYM(rela[k].r_info);
+                                S2 = (s2 < nsym) ? simval[s2] : 0U;
+                                A2 = (unsigned int)rela[k].r_addend;
+                                encontrada = TRUE;
+                                break;
+                            }
+                        }
+                        if (!encontrada)
+                        {
+                            printf("elfload: PCREL_LO12 sin HI20 en 0x%08x\r\n",
+                                   sitio);
+                            elf_fracaso(img, tablas, cached);
+                            return SYSERR;
+                        }
+                        diff = (unsigned int)((int)(S2 + A2) -
+                                              (int)(base[tgt] + hi_ofs));
+                        *pal = elf_patch_lo12(*pal, diff);
+                        parches++;
+                    }
+                    break;
+
                 case P_RISCV_LO12_I:
                     /* La parte baja, con signo, en el immediate I-type.  El
                      * redondeo del HI20 ya esta hecho por el propio +0x800. */
@@ -640,6 +718,28 @@ static int elf_load(const void *imagen, unsigned long len, const char *etiqueta,
                         }
                     }
                     parches += 2;
+                    break;
+
+                case P_RISCV_BRANCH:
+                    diff = (unsigned int)((int)(S + A) - (int)sitio);
+                    *pal = elf_patch_branch(*pal, diff);
+                    parches++;
+                    break;
+
+                case P_RISCV_JAL:
+                    diff = (unsigned int)((int)(S + A) - (int)sitio);
+                    *pal = elf_patch_jal(*pal, diff);
+                    parches++;
+                    break;
+
+                case P_RISCV_LO12_S:
+                    *pal = elf_patch_lo12_s(*pal, S + A);
+                    parches++;
+                    break;
+
+                case P_RISCV_RELAX:
+                    /* Solo avisa al linker de que puede encoger el par;
+                     * aqui las instrucciones ya estan fijas. */
                     break;
 
                 default:

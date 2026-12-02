@@ -316,28 +316,42 @@ Escalón honesto: esto es la parte más cara de toda tu lista, por delante de la
 
 ---
 
-## 5. Librería MP3 (punto 17) {#mp3}
+## 5. Librería MP3 (punto 17) — hecho {#mp3}
 
 Candidatos y por qué:
 
 | opción | licencia | coma flotante | RAM | veredicto |
 |---|---|---|---|---|
-| **Helix MP3 (RealNetworks)** | licencia propia (no GPL) | **no, fijo** | ~10-16 KB de stack + 1,7 KB de tables | **recomendada**: enteros, sin FPU, cabe en L2MEM, demostrada en micros |
-| **minimp3** | CC0 | **sí, float** | 4 KB | fácil de portar pero viola la regla de no-float del kernel; vive bien en un ELF |
+| **Helix MP3 (RealNetworks)** | licencia propia (no GPL) | **no, fijo** | ~10-16 KB de stack + 1,7 KB de tables | **alternativa**: enteros, sin FPU; se descartó por licencia y tamaño frente a minimp3 |
+| **minimp3** | CC0 | **sí, float** | 4 KB | **elegida**: la FPU ya se guarda en el cambio de contexto; cabe en el kernel y sobra CPU |
 | **libhelix-aac** | licencia propia | fijo | más grande | si algún día quieres AAC |
 | **MAD (libmad)** | GPL | **no, fijo** | ~70 KB | buena opción si no molesta GPL; más lenta que Helix |
 | **shoutcast/ffmpeg** | | | | descartado: ni de lejos |
 
-Integración propuesta, sin tocar el driver de audio:
-- El decoder **no va en el kernel**; va en un ELF cargado ([04 §2](04-elf-java-apps.md)),
-  llamando a `write(AUDIO0, pcm)` por el `exports[]`/tabla de API. Motivos: licencia aislada,
-  tamaño, y que un fallo del decoder no tumbe la placa.
-- Fuente: `read(fd, …)` del WAV/MP3 desde FAT en bloques de 4 KB; salida: tramas de 1.152
-  muestras/frame, convertidas a **48 kHz, 16 bits, 2 slots** y con el **quirk mono** (duplicar
-  la trama en los dos slots) ya conocido.
-- Bitratado: 128 kbit/s = 16 kB/s de entrada + 192 kB/s de salida; holgado.
-- Si el ELF no puede existir todavía (primero hay que ampliar `exports[]` y cargar desde SD), el
-  paso intermedio razonable es **dejar el decoder fuera y reproducir WAV**, que ya funciona.
+### Integración elegida (hecha el 2026-12-02)
+
+La premisa de la tabla que decía «minimp3 vive bien en un ELF» resultó ser la
+equivocada: el texto de una app ELF corre por la ventana directa `0x88......`
+sin caché de instrucciones, y un decodificador ahí no llega a tiempo real. Se
+integró **en el kernel** (`system/mp3.c` + `system/minimp3.h`), donde corre
+desde flash con caché. La FPU no es un problema: `system/arch/riscv/ctxsw.S`
+guarda/restaura `f0-f31` y `fcsr` en cada cambio de contexto, así que minimp3
+puede ser expropiado a mitad de cálculo. Lo que sí sigue vigente es que hay
+**un único decodificador global y no es reentrante**: no pueden sonar a la vez
+el reproductor del kernel y la app ELF `musica`.
+
+- Salida: `system/mp3.c` entrega siempre **estéreo, 16 bits, 48 kHz**, el mismo
+  formato del cable; remuestrea 44,1→48 kHz con interpolación lineal entera y
+  salta ID3v2. El driver de audio no se tocó.
+- Shell: `audio music FICHERO [VOL]` crea una hebra de 32 KB a `SHELL_CMDPRIO`,
+  decodifica en bloques de 2048 frames y escribe en `/dev/audio0`; vuelve al
+  prompt al instante. `audio music stop` corta y libera el hardware; arrancar
+  otro tema para el anterior. Un solo tema, sin seek/pausa/loop.
+- Límites: solo MP3 (no AAC/`.m4a`/OGG). `system/mp3.c` incluye `fslock.h`
+  pero **no llama a `fs_lock()`**, y no hace falta: FATFS ya expone su candado
+  (`fatLibLock`/`fatLibUnlock`); no se debe añadir `fs_lock()` (doble candado).
+- Detalle y pruebas en
+  [09-audio-mono-reproductor.md](09-audio-mono-reproductor.md).
 
 ---
 

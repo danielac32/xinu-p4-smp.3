@@ -23,10 +23,15 @@ extern struct percpu percpu[2];
 
 static inline struct percpu *thiscpu(void)
 {
+#ifdef TCC_XINU
+    /* TCC no implementa __asm__ RISC-V; apps ELF no necesitan percpu aqui. */
+    return &percpu[0];
+#else
     uintptr_t v;
     __asm__ volatile("csrr %0, mscratch" : "=r"(v));
     if (v == 0) return &percpu[0];
     return (struct percpu *)v;
+#endif
 }
 
 static inline int cpu_id(void)

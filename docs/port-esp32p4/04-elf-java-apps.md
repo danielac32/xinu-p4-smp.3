@@ -7,7 +7,7 @@
 Estado: **probado en placa** — 235 relocaciones resueltas, selftest 26/27 (`elfapp`).
 
 Qué es de verdad: un **mini-enlazador en tiempo de ejecución** (estilo `elfrun`), no un
-`execve`. Vive en [shell/xsh_elfapp.c](../../shell/xsh_elfapp.c).
+`execve`. Vive en [shell/xsh_elf.c](../../shell/xsh_elf.c).
 
 ### 1.1 Contrato estricto de lo que acepta
 
@@ -17,14 +17,14 @@ Qué es de verdad: un **mini-enlazador en tiempo de ejecución** (estilo `elfrun
 | clase | `ELFCLASS32` (RV32) | 64 bits → aborta |
 | máquina | `EM_RISCV` | otra → aborta |
 | relocaciones | `R_RISCV_HI20`(26), `R_RISCV_LO12_I`(27), `R_RISCV_32`(1), `R_RISCV_CALL`(18), `R_RISCV_CALL_PLT`(19) | **cualquier otra aborta** con mensaje |
-| secciones | `MAX_SECC = 48` (`xsh_elfapp.c:99`) | más → "sube MAX_SECC" |
+| secciones | `ELF_MAX_SECC = 256` (`include/elfload.h`) | más → "sube MAX_SECC" |
 | símbolos | `MAX_SIMB = 192` (`:103`) | más → "sube MAX_SIMB" |
 | exports | `MAX_EXPORTS = 16`, 14 preenchidas (`:123`) | símbolo UND sin export → aborta |
 
 Detalle que ya costó un fallo real: el índice 0 de `.symtab` es el símbolo nulo por convención
 (`st_name=0`, `shndx=SHN_UNDEF`); si entra en el bucle, `resolve("")` devuelve `NULL` y el
 cargador aborta con "símbolo SIN EXPORTAR:" y nombre vacío. Se empieza en `i=1`
-(`xsh_elfapp.c:351`).
+(`shell/xsh_elf.c`).
 
 Dónde pone el código: **`psram_malloc()`** y copia **por la ventana directa `0x88……`**, que es
 lo que garantiza que se ejecuta lo que hay en la celda (el porqué está medido en
@@ -38,7 +38,7 @@ psram_malloc  psram_free  sleep  exit        /* exit -> eapp_exit(), guarda el c
 ```
 
 Son **punteros reales a funciones del kernel**, enlazados contra el árbol de `include/`. No
-hay trampolines: en RV32 el `call` PC-relativo alcanza desde PSRAM a L2MEM (`xsh_elfapp.c:106-110`).
+hay trampolines: en RV32 el `call` PC-relativo alcanza desde PSRAM a L2MEM (`shell/xsh_elf.c`).
 
 ### 1.3 Cómo se construye un `.app` (el patrón de `examples/p4-elfapp`)
 
@@ -233,7 +233,8 @@ actualizar sin recompilar el kernel":
 
 **Decisión que propongo**: los **DOS, pero cada uno para lo suyo**.
 - **ELF** = el "sistema" y lo que va apretado de rendimiento: servidores nuevos, el httpd con
-  ficheros, el decoder MP3 (punto 17), un experimento de LVGL con float, y los drivers que no
+  ficheros, un reproductor de MP3 sobre el decodificador del kernel (punto 17, ya hecho), un
+  experimento de LVGL con float, y los drivers que no
   quieras dentro del kernel todavía.
 - **JVM** = las **apps de usuario y la GUI**, que es justo lo que quieres ("la idea de usar Java
   es hacer todo el sistema GUI con Java"). El launcher es una app Java.
@@ -258,7 +259,7 @@ cuestión de escribir app.
 | notas | **fácil** | ficheros en FAT; teclado en pantalla o **teclado USB** (ver el problema de USB, punto 14) |
 | configuración del sistema | **fácil** | `power`/`ifconfig`/`wifi` ya responden; falta persistencia (escribir un `/etc/xinu.cfg` en FAT) |
 | conversores de valores | **fácil** | aritmética entera; ojo con el float en el kernel (regla: sin coma flotante residente) |
-| música / reproductor | **medio** | PCM por `write(AUDIO0)` funciona; hace falta decoder (MP3 → punto 17, WAV → hecho) |
+| música / reproductor | **hecho** | `audio music` decodifica MP3 en el kernel y escribe PCM; `audio play` para WAV/PCM; faltan AAC y control de transporte (seek/pausa) |
 | galería de imágenes | **medio-difícil** | no hay decoder JPEG/PNG en el árbol; el P4 tiene **acelerador JPEG** (`0x50086000`, solo cabeceras HAL). Sin decodificador, nada de galería salvo BMP crudo |
 | juegos (flappy, tetris) | **fácil con framebuffer** | el paso previo es el framebuffer de [02 §3](02-dispositivos.md); hoy el SPI directo no da para 30 FPS, pero para tetris sí |
 | herramientas de electrónica (frecencímetro, osciloscopio simple, calculadora de resistencias) | **fácil/medio** | el `audio BCLK` ya mide Hz por registro; una entrada analógica real no existe en esta placa (el P4 **sí** tiene ADC: `SOC_ADC_CHANNEL_NUM(0)=8` y `(1)=6`, más 2 comparadores analógicos (`SOC_ANA_CMPR_NUM=2`) en `core/soc/esp32p4/include/soc/soc_caps.h:131,300` del SDK bare-metal (`adc_periph.c`, `hal/adc_ll.h`, `regi2c_saradc.h`) — no hay nada portado en este árbol, ni en `include/esp32p4.h`) |

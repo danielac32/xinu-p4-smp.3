@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Manual Xinu-P4.2 — Vintage</title>
+<title>Manual técnico — Xinu ESP32-P4 — Vintage</title>
 <style>
 :root{--paper:#f6efe3;--paper2:#efe4d1;--ink:#2b2116;--muted:#6b5a46;--brass:#b08d57;--copper:#9a6a3a;--teal:#2f7d6d;--amber:#d9a441;--red:#a94442;--card:#fffaf0;--border:#d2c2a6;--mono:"DejaVu Sans Mono",ui-monospace,Menlo,Consolas,monospace}
 *{box-sizing:border-box} body{margin:0;background:linear-gradient(180deg,var(--paper),var(--paper2));color:var(--ink);font:15px/1.6 Georgia,"Times New Roman",serif}
@@ -25,10 +25,11 @@ ul{margin:6px 0 6px 20px;font:13.5px/1.45 system-ui,sans-serif;color:var(--muted
 </head>
 <body>
 <header class="bar">
-  <h1>Manual técnico — Xinu-P4.2 (ESP32-P4)</h1>
-  <p>Port bare-metal RISC-V: plataforma, kernel, drivers, red, shell, ELF/PSRAM, apps LVGL y herramientas. Estilo manual de usuario (vintage a color). Árbol <code>/home/daniel/xinu-p4.2</code>.</p>
+  <h1>Manual técnico — Xinu ESP32-P4 (ESP32-P4)</h1>
+  <p>Port bare-metal RISC-V: plataforma, kernel, drivers, red, shell, ELF/PSRAM, apps LVGL y herramientas. Estilo manual de usuario (vintage a color). Árbol <code>/home/daniel/xinu-p4-smp</code>.</p>
 </header>
 <main>
+  <div class="note warn"><b>Instantánea:</b> este manual es una foto del árbol, no el estado vivo. El índice actualizado está en <a href="../port-esp32p4/00-indice.md">docs/port-esp32p4/00-indice.md</a> y las reglas/estado en <code>AGENTS.md</code>. En particular, el SMP real ya está implementado (core1 ejecuta hebras) y el MP3 funciona con <code>audio music</code>.</div>
   <div class="note"><b>Actualizado:</b> librerías <code>ui_*</code>/<code>statusbar_*</code> (+ compat), gestos con <b>borde</b> (<code>ev.edge</code>, inferior↑=sistema), <code>/screen.txt</code> (min) ≠ <code>/wifi.txt</code>, iconos <code>icon565.bin</code>/<code>mkicon565.py</code>. Apps nuevas: <b>snake</b> (incremental, D-pad+swipe) y <b>photos</b> galería vintage (fuente <code>/img</code>, rejilla→grande, <code>/img565</code>+<code>thumb</code> via <code>mkphoto565.py</code>). Shell documentada <b>cómo funciona</b> (no solo lista).</div>
   <div class="note warn"><b>Notas:</b> DMA LCD (AXI-DMA→SPI2) no estabilizado → flush PIO; ver evaluación en §11. Decode SJPG/JPEG en runtime es lento (CPU+SD+PIO): preferir assets preconvertidos. <code>P4_TIMER_FREQ</code> con skew conocido. Tras tocar headers/linker, <code>make clean</code>. FAT: sin truncate al sobreescribir (<code>fl_remove</code> antes), sin <code>fl_rename</code>.</div>
 

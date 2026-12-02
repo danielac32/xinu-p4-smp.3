@@ -363,6 +363,16 @@ static bool pipeline_launch(uint32_t desc_addr, uint32_t frames)
     {
         return false;
     }
+    if (!i2s_tx_fifo_reset())
+    {
+        (void)i2s_clocks_stop();
+        return false;
+    }
+    if (!i2s_tx_fifo_reset())
+    {
+        (void)i2s_clocks_stop();
+        return false;
+    }
     /* Cuenta desde aqui: lo que se lea despues es datos emitidos por este
      * arranque, no lo que dejo el anterior. */
     i2s_tx_sync_reset();

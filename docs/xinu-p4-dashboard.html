@@ -96,6 +96,15 @@ footer{padding:22px;color:var(--muted);font-size:12px;max-width:1180px;margin:0 
 </head>
 <body>
 
+<div style="max-width:1180px;margin:14px auto 0;padding:12px 16px;border-left:5px solid #b08d57;background:#fff7e6;font:14px system-ui,sans-serif;border-radius:0 8px 8px 0">
+  <b>Instantánea 2026-11-04.</b> El estado vivo está en
+  <code>docs/port-esp32p4/00-indice.md</code>. Desde entonces: SMP real (core1
+  ejecuta hebras), <code>audio music</code> (MP3) operativo y arranque por
+  <code>/boot.bc</code>
+  en <code>system/main.c</code>. Las secciones de núcleos y MP3 pueden estar
+  desfasadas.
+</div>
+
 <header class="appbar">
   <h1>Xinu · ESP32-P4</h1>
   <p>Tablero del port bare-metal — Waveshare ESP32-P4-WIFI6-Touch-LCD-3.5 · RV32 dual-core HP + core LP · 16 MB flash XIP · 32 MB PSRAM · ESP32-C6 por SDIO</p>
@@ -105,9 +114,10 @@ footer{padding:22px;color:var(--muted);font-size:12px;max-width:1180px;margin:0 
     <span class="chip g">SD + FAT</span>
     <span class="chip a">latencia en reposo 81 ms · #61</span>
     <span class="chip g">telnet tras corte recuperado · #62</span>
-    <span class="chip">core1 aparcado</span>
+    <span class="chip g">core1 SMP real</span>
+    <span class="chip g">MP3 · audio music</span>
     <span class="chip">ULP vacío</span>
-    <span class="chip r">cámara / USB device / MP3 / Java: no existe</span>
+    <span class="chip r">cámara / USB device / AAC / Java: no activo</span>
   </div>
 </header>
 
@@ -141,7 +151,7 @@ footer{padding:22px;color:var(--muted);font-size:12px;max-width:1180px;margin:0 
       <div class="metric"><b>319,977 MHz</b><span>velocidad REAL del core (el port declara 360)</span></div>
       <div class="metric"><b>1,26 s</b><span>lo que dura de verdad 1 s del kernel (<code>syscheck clk</code>)</span></div>
       <div class="metric"><b>192.000 B/s</b><span>PCM teórico (medido 193.547)</span></div>
-      <div class="metric"><b>3</b><span>núcleos: core0 vivo · core1 wfi · ULP vacío</span></div>
+      <div class="metric"><b>3</b><span>núcleos: core0 vivo · core1 SMP · ULP vacío</span></div>
     </div>
     <div class="note warn"><b>El reloj del port está mal declarado, y ya está medido</b> (2026-11-04):
       <code>platform.clkfreq = P4_TIMER_FREQ = 360000000</code> es un <b>−11,1 %</b> sobre los
@@ -224,7 +234,7 @@ footer{padding:22px;color:var(--muted);font-size:12px;max-width:1180px;margin:0 
       <div class="addr">0x4FF00000</div><div class="blk b-ghost" style="padding:16px 11px">.l2reserve — 131.072 B · BANDA FANTASMA: no hay celdas</div><div class="lbl">reservada por el enlazado</div>
       <div class="addr">0x4FF20000</div><div class="blk b-l2" style="padding:5px 11px">.vectors / .data — 492 B</div><div class="lbl"></div>
       <div class="addr">0x4FF20200</div><div class="blk b-bss">.bss — 127.952 B</div><div class="lbl">tablas del kernel</div>
-      <div class="addr">0x4FF3F5D0</div><div class="blk b-l2" style="padding:5px 11px">.core1stk — 2.048 B</div><div class="lbl">pila del hart aparcado</div>
+      <div class="addr">0x4FF3F5D0</div><div class="blk b-l2" style="padding:5px 11px">.core1stk — 8 KB</div><div class="lbl">pila del hart SMP</div>
       <div class="addr">0x4FF3FDD0</div><div class="blk b-heap" style="background:#78909c;color:#fff;padding:22px 11px">heap L2MEM — 459.312 B<br><span style="font-weight:400;font-size:11px">getmem() y pilas de hebra</span></div><div class="lbl">… 0x4FFB0000</div>
       <div class="addr">0x4FFB0000</div><div class="blk b-rom">ROM de arranque — 64 KB</div><div class="lbl">tabla de despacho 0x4FFBFFD8, pila ROM 0x4FFBCFC0</div>
     </div>
@@ -299,8 +309,8 @@ footer{padding:22px;color:var(--muted);font-size:12px;max-width:1180px;margin:0 
 <section id="nucleos" role="tabpanel" hidden>
   <div class="card">
     <h2>Los tres núcleos (punto 21)</h2>
-    <p class="sub">Core0 ejecuta Xinu. Core1 está <b>aparcado con orden</b> y no ejecuta nada. El ULP se levanta
-      con <code>main()</code> vacío.</p>
+    <p class="sub">Core0 y core1 ejecutan hebras Xinu (SMP real con BKL y afinidad). El ULP se levanta
+      con <code>main()</code> vacío. El resto de esta sección describe el análisis original y puede estar desfasado.</p>
     <table>
       <tr><th>recurso</th><th>alcance</th><th>consecuencia</th></tr>
       <tr><td><code>mtvec</code>, <code>mtvt</code>, <code>mstatus</code>, <code>mepc</code>, <code>mie</code></td><td><b>por hart</b></td><td>core0 no puede configurar las trampas de core1; cada hart programa las suyas al entrar en C</td></tr>
@@ -314,11 +324,12 @@ footer{padding:22px;color:var(--muted);font-size:12px;max-width:1180px;margin:0 
 
   <div class="grid g2">
     <div class="card">
-      <h2>Core1: modelo realista</h2>
-      <p class="sub">Lo que ya está verificado: hart 1 despierta, se pone su pila (<code>.core1stk</code>, 2 KB),
-        apaga <code>mstatus.MIE</code>, programa su <code>mtvec</code> y entra en <code>wfi</code>, dejando el
-        testigo <code>{0xC0DE1234, 1, sp}</code>.</p>
-      <p>El modelo acotado (README_CORE1 §4): core1 ejecuta <b>una única función sin reentrar en el runtime
+      <h2>Core1: modelo original (histórico)</h2>
+      <p class="sub">En la foto original, hart 1 despertaba, se ponía su pila (<code>.core1stk</code>, hoy 8 KB),
+        apagaba <code>mstatus.MIE</code>, programaba su <code>mtvec</code> y entraba en <code>wfi</code>,
+        dejando el testigo <code>{0xC0DE1234, 1, sp}</code>. Hoy core1 es SMP real (BKL, afinidad,
+        dos colas e IPI); esta tarjeta conserva el diseño de buzón que se descartó. Ver <code>AGENTS.md</code> §4.</p>
+      <p>El modelo acotado (docs/port-esp32p4/15-core1-diseno.md §4): core1 ejecuta <b>una única función sin reentrar en el runtime
         Xinu</b> — solo MMIO y memoria compartida — encargada por core0 con</p>
       <pre>struct core1_block {
     magic, hartid, stack_top, entry, arg,
@@ -900,7 +911,7 @@ verificado por la otra via (GET /api/file?path=/xinu.img del httpd):
 
 <footer>
   <p>Tablero generado a partir de <code>docs/port-esp32p4/</code> el 2026-11-04 contra el árbol de
-    <code>/home/daniel/xinu-p4.2</code>. Sin dependencias externas: es un único fichero HTML con CSS y 14 líneas de
+    <code>/home/daniel/xinu-p4-smp</code>. Sin dependencias externas: es un único fichero HTML con CSS y 14 líneas de
     JS, pensado para abrirse offline, copiarse a la SD y, cuando el <code>httpd</code> lea FAT, servirse desde la
     placa. <b>Ningún <code>.c</code> ni <code>.h</code> del kernel se modificó para hacer esta documentación.</b></p>
 </footer>

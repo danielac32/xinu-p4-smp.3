@@ -795,7 +795,18 @@ void* fl_fopen(const char *path, const char *mode)
                 file = _open_file(path);
 
     if (file)
+    {
         file->flags = flags;
+        // Truncate existing file if "w"/"w+" was requested
+        if ((flags & FILE_ERASE) && file->filelength > 0)
+        {
+            fatfs_free_cluster_chain(&_fs, file->startcluster);
+            file->startcluster = 0;
+            file->filelength = 0;
+            file->bytenum = 0;
+            file->filelength_changed = 1;
+        }
+    }
 
     FL_UNLOCK(&_fs);
     return file;

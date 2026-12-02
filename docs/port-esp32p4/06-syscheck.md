@@ -9,9 +9,9 @@ flasheado el 2026-11-04).  El fuente vive en
 [shell/xsh_syscheck.c](../../shell/xsh_syscheck.c), entra en el build por
 `C_FILES += xsh_syscheck.c` ([shell/Makerules](../../shell/Makerules)), y se
 llama `syscheck` desde la shell ([shell/shell.c:80](../../shell/shell.c#L80),
-prototipo en [include/shell.h:154](../../include/shell.h#L154)).  En
-[`examples/syscheck/`](../../examples/syscheck/README.md) queda el PC-side
-(`p4clk.py`) y la tabla de las cifras medidas.
+prototipo en [include/shell.h:154](../../include/shell.h#L154)).  El script PC-side original (`p4clk.py`) se usó desde fuera del árbol y no se
+conserva; las cifras medidas están en este documento y se reproducen con
+`syscheck`.
 
 **Resultado en una línea:** el core va a ~320 MHz, no a 360; `mcycle/mtime` vale
 0,9999; `millis()` es monótona y está sana de forma, pero **un segundo del
@@ -180,14 +180,15 @@ kernel, que es lo que consume `p4clk.py`.
 
 ### El PC como referencia
 
-Desde la shell de la placa:
+Desde el PC (consola serie):
 
 ```
-/home/daniel/esp-idf-py/bin/python examples/syscheck/p4clk.py 172.16.0.117 30
+tools/xsh.py -c "syscheck clk" -t 10
 ```
 
-(El `python3` del sistema no tiene `pyserial`.)  Telnet al puerto 23 (el
-servidor que levanta `netboot`/`telnetserver`), manda `syscheck clk` y ajusta la
+(El `python3` del sistema no tiene `pyserial`; usa el Python del SDK.)  También
+puedes entrar por telnet al puerto 23 (el servidor que levanta
+`netboot`/`telnetserver`), mandar `syscheck clk` y ajustar la
 pendiente de `xinums` contra `time.monotonic()`.  Da ratio, ppm, deriva en
 s/hora, la mediana de cuentas de `mtime` por segundo del kernel y los **MHz
 absolutos del `mtime`** (esta última con corrección de envoltorio módulo 2³² por

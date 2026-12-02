@@ -1,0 +1,39 @@
+# boot.tvm - arranque de Xinu ESP32-P4.
+#
+# TinyVM no conoce servidores, red ni procesos: solo pide por nombre al
+# registro de system/main.c.  Para anadir algo nuevo:
+#   1) registrarlo en main.c con svc_register(...)
+#   2) anadir aqui su start("nombre") o wait("nombre")
+#
+# Recompilar en la placa:
+#     tinycc /boot.tvm -o /boot.bc
+
+print "=== Arranque Xinu P4 ==="
+
+# boot es bloqueante: el splash termina antes de crear la UI.
+start("boot")
+
+# Red en segundo plano, dashboard y consola.
+start("netboot")
+# Dashboard C de ui/: unico dueno de la pantalla.  Java y Berry estan
+# aparcados en parked/ y no entran en el build.
+start("ui-dash")
+start("shell")
+
+# netboot solo termina cuando ETH0 tiene IP.  wifiwatch puede recuperar una
+# caida posterior, asi que se arranca antes de la espera de red.
+wait("netboot")
+start("wifiwatch")
+
+# Bloqueante: duerme con sleep() hasta que ETH0 tiene IP, sin busy-wait.
+start("netready")
+
+# Servidores: todos son nombres registrados en main.c.
+start("sshd")
+start("telnetd")
+start("httpd")
+start("udpserver")
+start("seguridad")
+
+print "=== arranque completo ==="
+list()

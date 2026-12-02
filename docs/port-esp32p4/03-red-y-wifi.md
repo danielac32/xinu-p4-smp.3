@@ -5,7 +5,7 @@
 ## 1. Quién es quién
 
 ```
-  aplicación      xsh_ping  xsh_telnet  xsh_httpd  p4demoTask   (tu código)
+  aplicación      xsh_ping  xsh_telnet  xsh_httpd  panel/UI    (tu código)
                           │           │         │
   device Xinu   TELNET0..3 (28-31)  TCP0..9 (18-27)  UDP0/1 (16-17)  RAW0/1 (14-15)
                           device/tcp/*.c     device/udp  device/raw
@@ -370,8 +370,8 @@ Pilas ajustadas en la misma etapa (`-fstack-usage`): `esp_hosted_dispatch_rx` ga
 de frame (lleva dentro un `esp_hosted_packet_t` de 1600 B de payload), así que `netRecv`
 pide `NET_RECV_STK 8192` ([network/net/netUp.c:151](../../network/net/netUp.c#L151));
 `tcpTimer` pasa de `INITSTK` a `TCP_TIMER_STK 8192`
-([network/net/netInit.c:75](../../network/net/netInit.c#L75)); el panel `p4demoTask` a 8192
-(`system/main.c:73`). Nota metodológica: **el "peak" que imprime `ps` no sirve para
+([network/net/netInit.c:75](../../network/net/netInit.c#L75)); el panel
+`p4demoTask` a 16 KB y `ui-dash` a 64 KB (`system/main.c`). Nota metodológica: **el "peak" que imprime `ps` no sirve para
 dimensionar** — se muestrea en los cambios de contexto y no ve la cadena de llamadas profunda
 (tcpTimer marcaba 100/8192 con una cadena real `tcpTick→tcpSend→espethWrite→SDIO`).
 

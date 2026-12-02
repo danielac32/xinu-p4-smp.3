@@ -274,6 +274,7 @@ bool i2s_clocks_start(void)
 
     if (started)
     {
+        I2S0_REG(I2S_TX_CONF) |= TX_START;
         return true;
     }
     if (!mclk_divider(&div_n, &x, &y, &z, &yn1) || !bclk_divider(&bdiv))
@@ -386,12 +387,11 @@ bool i2s_clocks_start(void)
  */
 bool i2s_clocks_stop(void)
 {
-    I2S0_REG(I2S_TX_CONF) &= ~TX_START;
-    I2S0_REG(I2S_TX_CONF) |= TX_RESET;
-    I2S0_REG(I2S_TX_CONF) &= ~TX_RESET;
-    LPCLK_REG(LPCLK_HP_CLK_CTRL) &= ~LP_PAD_I2S0_MCLK_EN;
-    CLKRST_REG(CLKRST_PERI_CLK_CTRL13) &= ~C13_TX_CLK_EN;
-    started = false;
+    /* Mantener TX_START/MCLK/BCLK/LRCK activos: si se para BCLK, el ES8311
+     * ADC pierde sincronía y captura ceros. Con FIFO vacío y tx_stop_en=0 el
+     * I2S sigue dando reloj; el silencio lo asegura pipeline_teardown (mute/amp). */
+    I2S0_REG(I2S_TX_CONF) |= TX_START;
+    started = true;
     return true;
 }
 
@@ -712,3 +712,13 @@ bool i2s_rx_running(void)
 {
     return rxStarted && i2s_rx_started();
 }
+
+bool i2s_tx_fifo_reset(void)
+{
+    I2S0_REG(I2S_TX_CONF) |= TX_FIFO_RESET;
+    I2S0_REG(I2S_TX_CONF) &= ~TX_FIFO_RESET;
+    return tx_sync();
+}
+
+uint32_t i2s_debug_tx_conf(void){ return I2S0_REG(I2S_TX_CONF); }
+uint32_t i2s_debug_state(void){ return I2S0_REG(I2S_STATE); }

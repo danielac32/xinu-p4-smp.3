@@ -2,7 +2,8 @@
 
 Documento de trabajo para quien (o la sesión de agente que) meta mano en este
 árbol. Refleja el estado real de la rama `main` y de lo que hay sin commitear,
-verificado en placa. Última actualización: 2026-11-01, durante la fase de audio.
+verificado en placa. Última actualización: **2026-12-02**. Documentación viva:
+[`docs/port-esp32p4/00-indice.md`](docs/port-esp32p4/00-indice.md).
 
 ---
 
@@ -11,7 +12,8 @@ verificado en placa. Última actualización: 2026-11-01, durante la fase de audi
 Port de **Embedded Xinu a baremetal RISC-V sobre el ESP32-P4**, en solitario y a
 nivel de registro. La placa es una **Waveshare ESP32-P4-WIFI6-Touch-LCD-3.5**:
 pantalla 3.5" con lcd/sd/fat32 ya funcionando, PMIC AXP2101, codec ES8311 con
-altavoz (amplificador NS4150B) y micro, táctil FT6336U, y WiFi6 (no tocada).
+altavoz (amplificador NS4150B) y micro, táctil FT6336U, y WiFi6 por el C6
+(operativa: asociación, DHCP, ping y HTTP).
 
 No hay FreeRTOS ni ESP-IDF en runtime. Los drivers escriben offsets crudos
 sobre la dirección base del periférico; los headers del SDK de Espressif se usan
@@ -19,17 +21,23 @@ solo como referencia de documentación, nunca como include.
 
 **Java y Berry están aparcados** en `parked/java-gui/` y `parked/berry/`
 (`parked/berry-scripts/` con los `.be`/`.bec`).  NO entran en el build; se
-conservan como referencia histórica.  El panel activo es el dashboard en C
-de `ui/`, arrancado desde `boot.tvm` con `start("ui-dash")`.  El refresco lo
-sigue haciendo la hebra `lvglui`.
+conservan como referencia histórica.  El panel activo es `ui-dash` (LVGL),
+arrancado por `/boot.bc` (`kernel-scripts/boot.tvm`); `p4demoTask`
+(`shell/p4demoTask.c`) está registrado pero no lo arranca ese script.
+
+**MicroPython está presente** en el árbol (`tools/micropython/`), pero el
+fallo está en su integración/núcleo y en el arranque por `/boot.py`; ese
+camino está **diferido/no operativo**.  El arranque activo sigue por
+`/boot.bc`.  TCC (host) no genera los `.bc`; el bytecode Berry (`.bc`/`.bec`)
+está aparcado y no opera.
 
 **LVGL volvió al árbol** (2026-11-05) como biblioteca del kernel, sin la VM: es
 la base de la tabla de exports para apps en C cargadas como ELF
 (`system/exports.c`; la app de ejemplo `examples/p4-elfsdk/apps/ejemplo/`
-es la referencia para quien escribe una app).  `main()` sigue sin lanzar interfaz alguna, así que el panel arranca en
-negro y la hebra residente `lvglui` solo refresca lo que un ELF monte.
+es la referencia para quien escribe una app).  `main()` lanza `bootscript`,
+que ejecuta `/boot.bc`; la hebra residente `lvglui` refresca la UI.
 
-- Árbol Xinu: `/home/daniel/xinu-p4.2` (este directorio; es repo git, rama `main`).
+- Árbol Xinu: `/home/daniel/xinu-p4-smp` (este directorio; es repo git, rama `main`).
 - SDK de referencia: `/home/daniel/Descargas/esp32-riscv-bare-metal-sdk-main`
   (`core/hal/esp32p4/include/hal/*.ll.h`, `core/soc/esp32p4/register/hw_ver1/`,
   `drivers/es8311/`, `drivers/i2s_drv/`). Nota: `~/esp-idf` también está clonado.
@@ -44,7 +52,7 @@ negro y la hebra residente `lvglui` solo refresca lo que un ELF monte.
 ## 2. Cómo se construye, se flashea y se mira
 
 ```sh
-cd /home/daniel/xinu-p4.2/compile
+cd /home/daniel/xinu-p4-smp/compile
 make ESPTOOL=/home/daniel/esp-idf-py/bin/esptool          # compila
 make ESPTOOL=/home/daniel/esp-idf-py/bin/esptool flashxinu # flashea + hard reset
 ```
@@ -63,15 +71,25 @@ make ESPTOOL=/home/daniel/esp-idf-py/bin/esptool flashxinu # flashea + hard rese
   no vuelve ni un byte hasta que `esptool --chip esp32p4 --port /dev/ttyACM0
   --baud 115200 --after hard_reset chip_id` re-sincroniza la USB y suelta la
   placa arrancando normal. Es la forma limpia de reiniciar sin re-flashear.
-- El arranque **no son 9 s cuando la AP guardada no existe**: el gate de
-  `netboot` hace 3×3 reintentos de ~50 s y el `xsh$` aparece a los ~190 s
-  (medido). Con la AP correcta son ~20 s. El banner de arranque no es capturable
-  si la placa ya estaba arriba; se valida el init de los devices ejecutando
-  comandos.
-- Automatización usada: un proceso python que abre el puerto, `dtr=True`, espera
-  9,5 s, limpia el búfer y por cada comando escribe `cmd\n` y lee en una ventana
-  de tiempo fija. Scratch en `/tmp/p4cmds.py` (varios comandos, una ventana cada
-  uno) y `/tmp/p4cmd.py` (uno solo).
+- El arranque **completo** (servicios con IP) no son 9 s cuando la AP guardada
+  no existe: el gate de `netboot` hace 3×3 reintentos de ~50 s. La shell se crea
+  antes del `wait("netboot")`, así que el `xsh$` puede aparecer antes aunque los
+  servicios tarden. Con la AP correcta el conjunto son ~20 s. El banner de
+  arranque no es capturable si la placa ya estaba arriba; se valida el init de
+  los devices ejecutando comandos.
+- Automatización: [`tools/xsh.py`](tools/xsh.py) abre el puerto una vez, drena,
+  manda cada comando y lee una ventana (`-t`). Para el arranque:
+  `tools/xsh.py --read 60 --log /tmp/boot.log`; para varios comandos:
+  `tools/xsh.py -c ifconfig -t 3 -c ps -t 3`. Requiere el Python del SDK
+  (`/home/daniel/esp-idf-py/bin/python`), pero el script se reejecuta con él si
+  el `python3` del sistema no tiene pyserial.
+- Audio host-side (PC, serial): [`bin/python/lib/p4audio.py`](bin/python/lib/p4audio.py) y los
+  ejemplos [`bin/python/examples/audio/p4_audio_voice.py`](bin/python/examples/audio/p4_audio_voice.py),
+  [`bin/python/examples/audio/p4_audio_music.py`](bin/python/examples/audio/p4_audio_music.py) y
+  [`bin/python/examples/audio/p4_audio_playback_saved.py`](bin/python/examples/audio/p4_audio_playback_saved.py)
+  envuelven los comandos `audio` (`rec`, `loop`, `play`, `music`) desde el PC.
+- Audio MicroPython (en placa): ejemplos en [`bin/python/examples/audio/`](bin/python/examples/audio/)
+  (`play_mp3.py`, `rec_voice.py`, `save_voice.py`, `play_voice.py`), ejecutados con `python /ruta/script.py` en la consola de la placa.
 - El enlace deja un aviso inocuo y conocido: `xinu.elf tiene un segmento LOAD con
   permisos RWX`.
 
@@ -97,6 +115,8 @@ Las repite y son vinculantes:
 - El dispositivo `i2c` hace todo por `control()`: no añadir `read()` al bus.
 - Comentarios y docs en español, registro a registro, explicando el *por qué*.
   Sin coma flotante en kernel (se trabaja en décimas de dB, microsegundos, etc).
+  Excepción documentada: minimp3 en `system/mp3.c`, cubierto por el guardado de
+  `f0-f31`/`fcsr` en `system/arch/riscv/ctxsw.S`.
 
 ---
 
@@ -107,7 +127,8 @@ monitor de bus, `touch0` (FT6336U, con demo de coordenadas), `power` (AXP2101,
 **solo lectura**: escribir 0x10/0x80 puede tumbar la placa), `lcd`, `sd`+fat32 con
 la microSD de 60 GB, y `audio0` (ver §5). El segundo núcleo HP (core1) **sí
 ejecuta tareas**: SMP real con BKL (`disable()/restore()`) + afinidad fija,
-dos colas de listos e IPI (ver `docs/port-esp32p4/08-smp.md`). En el núcleo
+dos colas de listos e IPI (diseño histórico en `docs/port-esp32p4/08-smp.md`;
+estado actual en §4). En el núcleo
 corren `netRecv`/red (ETH0), el `launcher`, `lvglui` y los daemons; `ps` muestra la
 columna CPU. `xsh smp stress` es el banco de regresión (sleep/sem/msg/mem/fat/
 mixed en ambos cores): al 2026-11-16 da **OK (0 fallos)**.
@@ -134,8 +155,8 @@ concurrente + ping + lanzar/cerrar app):
   pixeles de iconos ya liberados por `free_app_icons`).
 - `launcher.elf` recompilado y subido a `/apps/launcher/launcher.elf`.
 
-**Concurrencia real verificada:** 12/12 peticiones HTTP (httpd en core1) en
-paralelo con 10/10 pings (shell en core0), 0% perdida, 0 traps.
+**Concurrencia real verificada:** 12/12 peticiones HTTP (httpd en core0) en
+paralelo con 10/10 pings (shell en core0) y red en core1, 0% perdida, 0 traps.
 
 Pendiente SMP-safe (auditoría, no explotado hoy): `bufget()` hace `wait()` bajo
 BKL (fragilidad; el handoff de `resched` lo salva), `s_ctrl`/`s_ctx.tx_frame` de
@@ -161,14 +182,13 @@ app lea el % real. MATAR con doble toque y proteccion de idle (tid 0/1). Sin
 banner WiFi (eso es solo del launcher). Validado: 502 relocaciones, 0 traps,
 35s de refrescos sin crash, smp stress OK.
 
-**Balanceo y CPU% (2026-11-16):** afinidad estatica: httpd/udpserver movidos
-de core1→core0 (core1 lleva launcher+netboot+netRecv+telnet). `ps` ahora mide
-CPU% real con ventana de 1s sobre `cpu_cycles[]` acumulados en ciclos mtime
-al hacer ctxsw (`resched.c`), resolucion de ciclo: tareas I/O-bound (UI/red)
-muestran % fiel. Limitacion: una tarea cpu-bound puro que nunca hace ctxsw no
-se mide (no hay timer preemptivo en core1; mtimecmp1 no da IRQ, el tick es por
-sondeo en core1_idle). `core1_ticks` vuelve a avanzar (sondeo restaurado como
-unica fuente; clkhandler core1 solo replanifica). `smp stress` OK (0 fallos).
+**Balanceo y CPU% (2026-11-16, actualizado):** afinidad estatica: httpd/udpserver
+en core0 (core1 lleva launcher+netboot+netRecv+telnet). `ps` mide CPU% real con
+ventana de 1s sobre `cpu_cycles[]` acumulados en ciclos mtime al hacer ctxsw
+(`resched.c`), resolucion de ciclo: tareas I/O-bound (UI/red) muestran % fiel.
+Como core1 ya tiene tick preemptivo por SYSTIMER, una tarea cpu-bound tambien
+hace ctxsw y se mide; si la IRQ no llegara, el sondeo de `core1_idle` queda como
+respaldo y `smp status` lo delata (`irq=0`). `smp stress` OK (0 fallos).
 
 **Migracion entre cores: NO implementada.** No existe `setaffinity()` ni
 migracion en caliente; `THRMIGRATE` es una constante sin codigo. `cpu_home` se
@@ -192,9 +212,10 @@ El 0x36 está **aparcado por decisión**: apuntado y sin dedicarle tiempo.
 
 ## 5. Fase de audio: qué está hecho
 
-Cuatro etapas. Las cuatro validadas en placa; las dos últimas ya moviendo PCM de
-verdad por el `read()` y el `write()` del device (E1 y E2 estaban pensadas para no
-hacer ruido: son muteadas y sin PCM).
+Cuatro etapas del device, todas validadas en placa; las dos últimas ya moviendo PCM de
+verdad por el `read()` y el `write()` del device (E1 y E2 estaban pensadas para no hacer
+ruido: son muteadas y sin PCM). Encima va el decodificador MP3 y el reproductor
+`audio music` (§5.1).
 
 **E1 — codec ES8311 por I2C** (`device/audio/es8311.c`, `audioInit.c`).
 Trayecto completo por el bus compartido: reset, coeficientes de reloj para
@@ -288,6 +309,30 @@ micro en `es8311.c`). Reproducir fichero, grabar del micro y volver a escucharlo
   cuatro tomas del mismo tono): si una grabación suena baja, es el contenido, no
   el camino.
 
+### 5.1 Reproductor MP3 (`audio music`)
+
+`system/mp3.c` es un decodificador **minimp3** (CC0) en streaming, con salida fija al
+formato del cable: estéreo, 16 bits, 48 kHz. Salta ID3v2, remuestrea 44,1→48 kHz con
+interpolación lineal entera y estima la duración por tamaño/bitrate. Vive en el kernel
+(y no en un ELF) porque el texto de un ELF corre por la ventana directa `0x88......` sin
+caché de instrucciones y no llegaría a tiempo real; desde flash con su caché sobra CPU.
+La FPU es segura: `system/arch/riscv/ctxsw.S` guarda/restaura `f0-f31` y `fcsr`; el aviso
+de «minimp3 viola la regla de no-float» era falso en este árbol. Lo que sí es cierto es
+que hay **un único decodificador global y no es reentrante**, así que la app ELF `musica`
+y el reproductor del kernel no pueden sonar a la vez.
+
+`audio music FICHERO [VOL]` crea una hebra (`create`, 32 KB, `SHELL_CMDPRIO`), pone
+volumen/mute, monta `AUDIO_CTRL_STREAM`, decodifica en bloques de 2048 frames y escribe
+en `/dev/audio0`; el prompt vuelve al instante. Al acabar el fichero espera a que el
+anillo suene (`AUDIO_CTRL_STREAM_WAIT`) y baja la salida; `audio music stop` corta sin
+esperar y libera el hardware. Arrancar otro tema para el anterior. Un solo tema, sin
+seek/pausa/loop; solo MP3 (no AAC/`.m4a`/OGG). El FS **no** queda bloqueado por
+`system/mp3.c` (incluye `fslock.h` pero no llama a `fs_lock()`), así que no hace
+falta un candado extra: FATFS ya expone su candado (`fatLibLock`/`fatLibUnlock`) y
+no se debe añadir `fs_lock()` (eso sería un doble candado). No conviene martillar la
+SD mientras suena. Detalle y pruebas en
+[docs/port-esp32p4/09-audio-mono-reproductor.md](docs/port-esp32p4/09-audio-mono-reproductor.md).
+
 Mandos de shell disponibles:
 
 ```
@@ -303,6 +348,9 @@ audio play FICHERO     WAV PCM 16 bits / 48 kHz (o PCM crudo) por el altavoz
 audio rec MS           grabar MS milisegundos del micro a PSRAM (max 30000)
 audio loop             reproducir lo último grabado
 audio in [on|off]      montar/parar la captura; solo `in` = estado del RX
+audio music F [VOL]    MP3 en segundo plano (def. 80 %; para el anterior)
+audio music stop       parar el reproductor y liberar el hardware
+audio music            estado (fichero, posición / total, volumen)
 ```
 
 ---
@@ -313,22 +361,21 @@ audio in [on|off]      montar/parar la captura; solo `in` = estado del RX
    grabación** ya están confirmados con los oídos (con `audio vol 100` suena alto;
    el techo limpio es `audio vol 75` = 0 dB con muestras a -0,3 dBFS). Falta un
    `audio play` con un WAV real de 48 kHz / 16 bits; en la microSD ahora mismo no
-   hay ninguno. MP3/AAC/MP4 siguen fuera de alcance: hace falta un decodificador
-   y aquí no entra ni un byte comprimido.
-1b. **Causa del `loop` mudo, resuelta (quirk de mono).** El ES8311 es mono: el
-   ADC vuelca la muestra **solo en el slot izquierdo** y deja el derecho a 0
-   (medido con `memdump -f` sobre `recPcm`: L al 100 %, R todo ceros), y en esta
-   placa el DAC mono reproduce **el slot contrario** al que saca el ADC. Un `loop`
-   en copia literal mandaba la señal al slot que el DAC no usa: silencio con el
-   contador de muestras del I2S subiendo y 0 huecos, que es lo que parecía un
-   fallo de reproducción. El arreglo es duplicar slot0→slot1 en la captura
-   ([shell/xsh_audio.c:621](shell/xsh_audio.c#L621)), igual que hace el patrón del
-   tono con los dos slots ([device/audio/audioOut.c:272](device/audio/audioOut.c#L272));
-   así `loop` y un WAV guardado se oyen, y `audio play` de un estéreo real queda
-   intacto. Se barajó la vía de hardware (registro 0x09 `SDP_IN_SEL`, bit 7 = 0
-   izquierdo / 1 derecho al DAC), pero el orden de slots en la línea no coincide
-   entre ADC y DAC en esta placa y era una moneda sin medir: se eligió la
-   duplicación garantizada.
+   hay ninguno. **MP3 ya está hecho** (`system/mp3.c` + `audio music`, §5.1); AAC/MP4
+   siguen fuera de alcance (minimp3 solo decodifica MP3).
+1b. **Causa del `loop` mudo, resuelta (slot mono alterno).** El ADC del ES8311 es
+   mono y entrega la muestra en **un solo slot** del par estéreo; el slot
+   (izquierdo o derecho) **cambia entre capturas** según el flanco con el que
+   arranca el RX del I2S, no es fijo. El código duplicaba siempre `slot0→slot1`:
+   cuando la voz caía en la derecha, la copia metía ceros y el DAC recibía
+   silencio, aunque `rec pico` (medido sobre ambas mitades) saliera bien y el
+   contador del I2S subiera con `gaps = 0`. El arreglo es elegir **por frame** la
+   mitad de mayor amplitud y copiarla a los dos slots (`v_dup_mono()` en
+   `shell/p4demoTask.c` y el duplicado de `audio rec` en `shell/xsh_audio.c`).
+   `audio rec` imprime `pico izq / der` para verlo: por ejemplo `izq 0, der 2746`
+   es una toma en el slot derecho que el duplicado viejo habría borrado. Se
+   descartó forzar el slot por hardware (`0x09 SDP_IN_SEL`) porque el orden de
+   slots de ADC y DAC no coincide de forma garantizada en esta placa.
 2. **Decidir la escala de `vol`.** El registro 0x32 es **lineal en decibelios**
    (0,5 dB/paso, 191 = 0 dB, 255 = +32 dB), así que el porcentaje actual reparte
    linealmente sobre el registro: 1 punto ≈ 1,3 dB, 60 % son -19,5 dB y 100 % es
@@ -363,8 +410,11 @@ audio in [on|off]      montar/parar la captura; solo `in` = estado del RX
    comando exacto se queda y si sale sola o hay que resetear.
 6. **Pendiente de commitear**: todo el device de audio está sin commitear en
    `main` (`device/audio/`, `shell/xsh_audio.c`, `include/audio.h`, `ld.script`,
-   `xinu.conf`, `platformVars`, `shell/Makerules`, `include/version.h`). La
-   limpieza de `/home/daniel/xinu-p4.2-touch` también sigue pendiente.
+   `xinu.conf`, `platformVars`, `shell/Makerules`, `include/version.h`), y con él
+   el reproductor MP3 (`system/mp3.c`, `system/minimp3.h`, `include/mp3.h`,
+   `system/Makerules`, `docs/port-esp32p4/09-audio-mono-reproductor.md`). La
+   limpieza de árboles viejos (`xinu-p4-smp.2`, `xinu-master`, …) también sigue
+   pendiente.
 
 ---
 
@@ -388,8 +438,8 @@ audio in [on|off]      montar/parar la captura; solo `in` = estado del RX
   la cache — hay que hacer write-back + invalidate de L1-D y L2 sobre el bloque
   antes de copiar (paso 5 de `system/elfload.c`).
 
-- Diseño del segundo núcleo: `README_CORE1.md`.
-- Notas del arranque de pantalla: `docs/lcd-boot-notas.md`.
+- Diseño del segundo núcleo: `docs/port-esp32p4/15-core1-diseno.md`.
+- Notas del arranque de pantalla: `docs/port-esp32p4/11-lcd-boot.md`.
 - El device de audio: `device/audio/` (Makerules enumera los 6 .c) y su API
   pública en `include/audio.h`; los códigos de `control()` están ahí definidos.
 - Patrón a imitar para cualquier cosa que necesite descriptores + memoria

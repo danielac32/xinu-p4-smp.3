@@ -46,7 +46,7 @@
 
 /** Maximos del app que se admite; son topes de sanidad, no de rendimiento. */
 #define ELF_MAX_SECC    256     /* secciones ALLOC + tablas .rela             */
-#define ELF_MAX_SIMB    2048    /* entradas de .symtab                        */
+#define ELF_MAX_SIMB    8192    /* entradas de .symtab                        */
 #define ELF_MAX_NOMBRE  32      /* etiqueta que se imprime en el volcado      */
 #define ELF_MAX_ARGS    32      /* argc admitido (SHELL_MAXTOK es 32)         */
 

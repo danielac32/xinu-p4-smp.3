@@ -1,31 +1,61 @@
-# Xinu ESP32-P4 — README unificado
+# Xinu ESP32-P4
 
 Port de **Embedded Xinu a baremetal RISC-V sobre ESP32-P4** (Waveshare
 ESP32-P4-WIFI6-Touch-LCD-3.5). Sin FreeRTOS ni ESP-IDF en runtime: los drivers
 escriben registros directamente y el kernel corre en HP_L2MEM, con la PSRAM
-como heap grande para datos y bytecode.
+como heap grande para datos, bytecode y apps.
 
-Todo lo descrito aquí está **sin commitear** en `main` y ha sido probado en
-placa.
+Árbol de trabajo: `/home/daniel/xinu-p4-smp` (rama `main`). Hay trabajo **sin
+commitear** (audio/MP3, SMP y documentación); lo descrito está probado en placa
+salvo lo marcado como pendiente.
 
 ---
 
-## 1. Arranque y modelo de tareas
+## Documentación: una sola puerta
 
-`system/main.c` crea, en este orden:
+| documento | para qué |
+|---|---|
+| **[docs/port-esp32p4/00-indice.md](docs/port-esp32p4/00-indice.md)** | **índice del port**: estado medido en placa, documentos 01–17 y enlaces |
+| [AGENTS.md](AGENTS.md) | estado de trabajo, reglas del árbol, regresión mínima y trampas conocidas |
+| [docs/manual/index.html](docs/manual/index.html) | manual técnico en HTML (plataforma, kernel, drivers, red, shell, ELF/LVGL) |
+| [docs/xinu-p4-dashboard.html](docs/xinu-p4-dashboard.html) | tablero visual del port |
+| [kernel-scripts/README.md](kernel-scripts/README.md) | scripts TinyVM de arranque y servicios |
+| [tools/README.md](tools/README.md) | herramientas de PC (`xsh.py`, toolchains; librería audio en `bin/python/lib/p4audio.py`) |
 
-1. `boot` — splash en el panel (16 KB, muere al terminar).
-2. `netboot` (core 1) — enciende el C6 por SDIO, asocia WiFi, levanta ETH0 por
-   DHCP. **Ya no lanza servidores**: solo deja la red lista.
-3. `ui-dash` (core 1, 64 KB) — dashboard LVGL.
-4. `SHELL` (consola serial).
-5. `services` (core 1, 16 KB) — ejecuta el script TinyVM `/services.bc`, que
-   es el único lugar donde se decide qué servidores arrancan.
+Los documentos de diseño histórico (core1, WiFi/SDIO, GUI) viven en
+`docs/port-esp32p4/15`–`17` y llevan un aviso de estado al principio. La fuente
+viva del estado es `AGENTS.md` + `00-indice.md`, no esos diseños.
 
-El objetivo es precisamente ese: **no mantener una lista de `launch()` a mano
-en `main.c`**. Añadir o quitar un servidor se hace en un archivo de texto.
+---
 
-Comandos de consola / shell (serial, telnet o SSH):
+## Arranque actual (`system/main.c` + `/boot.bc`)
+
+`main()` registra las tareas y servicios con `svc_register()` y lanza
+`bootscript`, una tarea TinyVM que ejecuta **`/boot.bc`**. La fuente del script
+está en `kernel-scripts/boot.tvm`; su secuencia activa es:
+
+1. `boot` — splash en el panel.
+2. `netboot` — enciende el C6 por SDIO, asocia WiFi y levanta ETH0 por DHCP.
+3. `ui-dash` — dashboard LVGL, dueño de la pantalla.
+4. `shell` — consola serie.
+5. espera a `netboot`, arranca `wifiwatch` y `netready` (IP sin busy-wait).
+6. `sshd`, `telnetd`, `httpd`, `udpserver`, `seguridad`.
+
+`p4demoTask` (panel vertical 320×480) está registrado pero **no lo arranca**
+`boot.tvm`; es un panel alternativo. Si `/boot.bc` no existe o falla,
+`bootScriptTask` entra en **modo recuperación** y deja una consola mínima. El
+bloque de arranque directo antiguo sigue en `system/main.c` bajo `#else` como
+rollback, pero no se compila.
+
+```sh
+tinycc /boot.tvm -o /boot.bc     # en la placa, tras editar el script
+tinyvm /boot.bc                  # ejecutarlo a mano (con cuidado: duplica tareas)
+```
+
+La VM no conoce funciones ni cores: solo pide nombres al registro de
+`system/main.c`. Ver `kernel-scripts/README.md`.
+
+### Comandos de consola
 
 ```
 help, clear, echo, date, uptime, sleep, reset
@@ -34,221 +64,79 @@ audio, lcd, wifi, netup, netdown, ping, ifconfig, netstat, arp, route
 tcpstat, udpstat, dns
 telnetserver, telnetd, sshd, httpd, udpserver, netboot
 sd, pwd, cd, ls, cat, cp, mv, rm, mkdir, rmdir, stat, df, hexdump
-tinycc, tinyvm
+tinycc, tinyvm, elf
 ```
+
+Audio y MP3: `audio music /music/tema.mp3 [VOL]`, `audio music stop`,
+`audio music`. Detalle en
+[docs/port-esp32p4/09-audio-mono-reproductor.md](docs/port-esp32p4/09-audio-mono-reproductor.md).
 
 ---
 
-## 2. SMP
-
-Dos cores HP con **BKL** (`disable()`/`restore()`), afinidad fija y dos colas
-de listos + IPI. No hay migración en caliente: `create_on(core, ...)` fija el
-core al crear.
-
-- Tick del core 1 por SYSTIMER target1 (CLIC línea 30), no por mtimecmp.
-- `smp status` y `xsh smp stress` son el banco de regresión (0 fallos).
-- Servidores de red y UI en core 1; `httpd`/`udpserver` se movieron a core 0
-  para repartir carga.
-- `ps` muestra la columna CPU con ventana de 1 s sobre `cpu_cycles[]`.
-
----
-
-## 3. Reservas del linker y memoria
-
-`compile/platforms/esp32p4/ld.script`:
-
-| Región | Uso |
-|---|---|
-| `.audioshare` | descriptores y anillos AHB-DMA del I2S0 (PSRAM directa `0x88...`) |
-| `.sdshare` | página compartida del driver SDIO/C6 |
-| `.l2reserve` (128 KB) | evita que un barrido de PSRAM desaloje `L2MEM` y rompa tablas/vectores |
-| `.vectors` | tabla CLIC alineada a 64 |
-| `.core1stk` (8 KB) | stack del bucle de aparcado del core 1 |
-| `_l2mem_free_start` | **heap L2MEM** de Xinu: ~390 KB (stacks de hebras, buffers pequeños) |
-| `_psram_free_start` | **heap PSRAM**: ~31 MB (bytecode, VMs, buffers grandes) |
-
-Regla importante: **todo lo grande va a PSRAM**. Las secciones compartidas con
-DMA se escriben por la ventana directa `0x88......`; la PSRAM normal se usa
-por la ventana cacheada `0x48......`. Por eso los `malloc` de wolfSSH, TinyVM
-y Q3VM se redirigen a `psram_malloc`/`psram_free` de `system/psrammem.c`.
-
-El proyecto `compile/Makefile` deja `DEPFLAGS` vacío: **cambiar una cabecera no
-recompila a quien la incluye**. Tras tocar un `.h` hay que `make clean` o
-`touch` de los `.c` afectados.
-
----
-
-## 4. Servidores de red
-
-Todos viven en la pila TCP nativa (`device/tcp`, `NTCP=12`) y se gestionan
-desde el shell. El puerto 22 admite SSH y SFTP a la vez.
-
-| Servicio | Comando | Puerto |Qué hace |
-|---|---|---|---|
-| SSH | `sshd` / `sshd -h` | 22 | shell cifrada y SFTP; un listener y un hilo de sesión por cliente |
-| Telnet | `telnetserver` / `telnetd` | 23 | shell remota sin cifrar (legado) |
-| HTTP | `httpd` | 80 | servidor de ficheros + API REST `/api/` |
-| UDP | `udpserver` | 5000 | comandos y subida de firmware |
-
-`sshd -n` ya no crea varios listeners: la pila TCP no admite varios
-`open(..., TCP_PASSIVE)` en el mismo puerto. El único listener atiende hasta
-`NSSH=4` clientes simultáneos.
-
-### SSH / SFTP
-
-- Usuario `xinu`, contraseña `xinu` (`include/ssh.h`).
-- Clave de host ECDSA P-256 embebida (`device/ssh/hostkey.h`).
-- wolfSSH + wolfCrypt compilados en `lib/wolf/` con `WOLFSSH_USER_IO` sobre
-  `read()/write()` TCP y `WOLFSSH_USER_FILESYSTEM` sobre la FAT (`fl_*`).
-- `device/ssh/sshRead.c` ensambla líneas completas (CR o LF), filtra no
-  imprimibles, atiende backspace y hace eco inmediato, igual que
-  `device/telnet/telnetRead.c`. `sshWrite.c` convierte LF en CRLF.
-- SFTP usa la microSD como raíz `/`. No hay permisos/uid/gid/fechas en FAT:
-  `chmod`, `chown` y `link` devuelven *unsupported*.
-
-```sh
-ssh -tt xinu@192.168.1.109                 # password: xinu
-
-# SFTP: NO usar -b (fuerza BatchMode y no pide password)
-printf 'ls /\nput local.txt /remote.txt\nget /remote.txt copia.txt\n' \
-  | sshpass -p xinu sftp -o StrictHostKeyChecking=no xinu@192.168.1.109
-```
-
-Más detalle en `docs/ssh-sftp.md`.
-
----
-
-## 5. TinyVM — lenguaje de script y servicios centralizados
-
-`tinyvm/` contiene el compilador y la VM portados. Toda su memoria sale de la
-PSRAM (`tvm_malloc/calloc/free` → `psram_*` en `tinyvm/tinyvm_mem.h`). Los
-límites se ajustaron a programas pequeños: 1024 niveles de pila, 24 funciones,
-2048 bytes de código por función, 256 KB de arena, `MAX_LINE_LEN=256`.
-
-Comandos:
-
-```
-tinycc entrada.tvm [-o salida.bc]   # compila a bytecode
-tinyvm programa.bc [args...]        # ejecuta
-tinyvm version / tinycc version
-```
-
-Ejemplo:
-
-```
-var i = 0
-while i < 3 {
-    print "i = ", i
-    i = i + 1
-}
-```
-
-### Script de arranque centralizado
-
-Los scripts del kernel viven en **`kernel-scripts/`**, separados de las demos
-del lenguaje en `tinyvm/examples/`. `kernel-scripts/README.md` explica la API y
-el flujo de compilación.
-
-`main.c` no crea a mano la shell, el netboot, la UI ni los servidores: solo
-registra nombres con `svc_register()` y lanza por nombre la tarea registrada
-`bootscript`, que ejecuta `/boot.bc`. El arranque directo antiguo está
-comentado bajo `#if 0` como rollback.
-
-```sh
-tinycc /boot.tvm -o /boot.bc        # recompilar en la placa
-tinyvm /boot.bc                     # ejecutar a mano
-```
-
-El orden lo decide `kernel-scripts/boot.tvm`:
-
-```tvm
-start("boot")          # splash bloqueante
-start("netboot")       # WiFi + DHCP en paralelo
-start("ui-dash")       # LVGL
-start("shell")
-wait("netboot")        # termina cuando ETH0 tiene IP (o falla)
-start("wifiwatch")     # recupera la red si cae después
-start("netready")      # bloqueante con sleep(): espera IP sin busy-wait
-start("sshd")
-start("telnetd")
-start("httpd")
-start("udpserver")
-start("seguridad")
-list()
-```
-
-Hostcalls del registro: `start(nombre)`, `wait(nombre)`, `stop(nombre)`,
-`status(nombre)` (`0` = activo, `1` = parado), `list()` y `sleep(ms)`. La VM no
-sabe qué hay detrás de cada nombre; eso lo decide `system/main.c`.
-
-También se pueden registrar apps TinyVM con `svc_register_bc(nombre, ruta,
-stack, core)`. `main.c` guarda la ruta del `.bc` y `kernel-scripts/apps.tvm`
-las lanza con `start("hello-app")` o `start("count-app")`. El runner común
-`vmAppTask()` recibe la ruta como argumento de la hebra.
-
-Tras tocar `tinyvm/lib/native_list.inc` hay que regenerar los objetos del
-compilador y de la VM (`touch tinyvm/vm/vm.c tinyvm/compiler/natives.c`) porque
-no hay `DEPFLAGS`. `tinyvm/tests/check_native_sync.sh` lo comprueba.
-
-Verificado en placa con `ps`/`svc`: `shell`, `ui-dash`, `wifiwatch`,
-`sshServ_0`, `telnetServ_0`, `httpd`, `UDPSERVER` y `seguridad` levantados por
-el script; `boot`, `netboot` y `netready` ya terminaron. Si falta `/boot.bc`,
-la hebra de arranque cae a consola de recuperación.
-
----
-
-
-## Maestro de seguridad (6 PIR, UDP 4211)
-
-`seguridad/seguridadServer.c` escucha en UDP 4211 con el mismo patrón que
-`xsh_udpserver.c` (`udpAlloc` → `open` → `UDP_FLAG_PASSIVE` → pseudo-header
-para sacar la IP de origen). Añade `UDP_FLAG_NOBLOCK` porque, a diferencia del
-servidor de comandos, aquí hay que mantener reloj propio sin depender de que
-llegue tráfico: cada segundo actualiza la cuenta regresiva de 3 minutos y, si
-no se conoce la IP del PIR, emite un broadcast `info` cada 5 s por el UDP3.
-
-Protocolo del sketch Arduino (INFO / EST / EV) y estado compartido con
-semaforo. `seguridadSnapshot()` marca `SIN CONEXION` cuando pasan 10 s sin RX
-(`millis()`), igual que el reference. `NUDP=4` (UDP0..UDP3) para no quitar
-ranuras al `udpserver` de comandos.
-
-App de UI `seguridad` (listada en `ui/ui_apps.c`): conexión/IP/RSSI, ARM/CAL,
-las 6 zonas con MOVIMIENTO/reposo, contador y alarma. Elimina su timer y
-libera la PSRAM al cerrarse (`LV_EVENT_DELETE`).
-
-Comando de diagnóstico: `seguridad` imprime el estado por consola.
-
-## 6. Herramientas retiradas
-
-Q3VM, lcc y q3asm se probaron pero **no se conservan en el sistema**: su
-toolchain (FILE* POSIX, símbolos globales y un array estático de 20 MB) no
-encaja con el kernel de forma segura. La toolchain de host sigue disponible
-en `/home/daniel/Descargas/q3vm-master` si en el futuro se quiere evaluar
-como apps ELF aisladas.
-
-## 7. Construcción y flasheo
+## Construcción y flasheo
 
 ```sh
 cd compile
 make ESPTOOL=/home/daniel/esp-idf-py/bin/esptool
-make flashxinu ESPTOOL=/home/daniel/esp-idf-py/bin/esptool
+make flashxinu ESPTOOL=/home/daniel/esp-idf-py/bin/esptool \
+     PORT=/dev/ttyACM0 BAUD=460800
 ```
 
 - Consola: `/dev/ttyACM0` a 115200. **Solo un proceso puede abrirla**
   (`fuser -v /dev/ttyACM0`).
-- Abrir el puerto no resetea; `make flash` o `chip_id --after hard_reset` sí.
-- Si el shell no responde tras un `reset`, re-sincroniza la USB con
+- Abrir el puerto **no** resetea; `make flash` o `reset` sí. Tras un `reset`,
+  re-sincroniza la USB con
   `esptool --chip esp32p4 --port /dev/ttyACM0 --after hard_reset chip_id`.
+- `compile/Makefile` deja `DEPFLAGS` vacío: **cambiar una cabecera no
+  recompila a quien la incluye**. Tras tocar un `.h` o el linker, `make clean`.
 - La AP se guarda en `/wifi.txt` (`ssid;clave`, una por línea).
+
+Herramienta de consola desde el PC (reemplaza los viejos scripts sueltos):
+
+```sh
+tools/xsh.py -c ifconfig -t 3 -c ps -t 3
+tools/xsh.py --read 60 --log /tmp/boot.log
+
+Para audio desde el PC ver [`bin/python/lib/p4audio.py`](bin/python/lib/p4audio.py) y los
+ejemplos [`bin/python/examples/p4_audio_voice.py`](bin/python/examples/p4_audio_voice.py) y
+[`bin/python/examples/p4_audio_music.py`](bin/python/examples/p4_audio_music.py).
+```
 
 ---
 
-## 8. Limitaciones conocidas
+## Mapa rápido del árbol
+
+| ruta | contenido |
+|---|---|
+| `system/` | kernel, planificador SMP, memoria, red, ELF, MP3, servicios |
+| `device/` | drivers por periférico (audio, LCD, SD, I2C, touch, power, red) |
+| `shell/` | comandos de la shell (`xsh_*.c`) y paneles (`ui-dash`, `p4demoTask`) |
+| `include/` | cabeceras del kernel y del port |
+| `compile/` | Makefile, linker `ld.script`, configuración y build |
+| `tinyvm/`, `kernel-scripts/` | compilador/VM y scripts de arranque |
+| `examples/p4-elfsdk/` | SDK y apps ELF de referencia |
+| `ui/`, `lvgl/` | dashboard LVGL y biblioteca |
+| `apps/`, `sd/` | assets y apps en la microSD |
+| `parked/` | Java, Berry y scripts retirados (no entran en el build) |
+| `docs/` | documentación (port, manual, dashboard) |
+| `tools/` | toolchains y `xsh.py` |
+| `bin/python/lib/` | librerías Python (`p4audio.py`, `pathlib.py`, ...) |
+| `bin/python/examples/` | ejemplos Python (`audio/`, `net/`, ...) |
+
+---
+
+## Limitaciones conocidas
 
 - RNG de bring-up en wolfSSH (`rdcycle` + xorshift): sustituir por TRNG del P4
   antes de uso real.
-- Clave SSH embebida y credenciales fijas.
-- SFTP sin atributos POSIX (FAT).
-- `power` es solo lectura; escribir registros del AXP2101 puede tumbar la placa.
-- `date` no tiene RTC: la hora del banner viene de NTP y se resincroniza sola.
-
+- Clave SSH y credenciales fijas (`xinu`/`xinu`); SFTP sin atributos POSIX.
+- `power` es solo lectura: escribir registros del AXP2101 puede tumbar la placa.
+- `date` no tiene RTC: la hora viene de NTP y se resincroniza.
+- `P4_TIMER_FREQ` declarado a 360 MHz frente a ~320 MHz reales: los retardos
+  del kernel van ~13 % largos.
+- `system/mp3.c` no toma `fs_lock()`: no conviene leer la SD en paralelo
+  mientras suena un MP3. (Nota: no hace falta `fs_lock()`; FATFS ya expone su
+  candado, así que no es un doble candado.)
+- El arranque por `/boot.py` (MicroPython) está **diferido**: el árbol
+  `micropython/` está **presente**, pero lo que no opera es ese arranque; el
+  camino activo sigue siendo C + TinyVM.

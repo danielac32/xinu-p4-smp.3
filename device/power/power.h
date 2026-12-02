@@ -52,5 +52,6 @@ bool power_info(power_info_t *info);
 /* Apagado por software del AXP2101 (0x10[0] = 1).  No retorna si el PMIC
  * corta la rail; false solo si falla la escritura I2C. */
 bool power_shutdown(void);
+bool power_reset(void);
 
 #endif                          /* _POWERDRV_H_ */

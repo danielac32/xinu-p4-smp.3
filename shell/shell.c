@@ -87,6 +87,7 @@ const struct centry commandtab[] = {
     {"syscheck", FALSE, xsh_syscheck},
     {"tinycc",FALSE,xsh_tinycc},
     {"tinyvm",FALSE,xsh_tinyvm},
+    {"python",FALSE,xsh_python},
     {"seguridad", FALSE, xsh_seguridad},
     {"uiapp", FALSE, xsh_uiapp},
     {"https", FALSE, xsh_https},

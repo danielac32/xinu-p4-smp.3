@@ -21,6 +21,9 @@
 #include <audio.h>
 #include <memory.h>
 #include <fsutil.h>
+#include <thread.h>
+#include <mp3.h>
+#include <shell.h>
 
 /* Duracion del tono cuando `audio out 440' no la pide.  La shell se queda
  * bloqueada ese tiempo y luego para la salida: sin ese tope el altavoz no
@@ -57,8 +60,8 @@ static void print_db10(int db10)
 static void usage(char *prog)
 {
     printf("Usage: %s [vol N | mute | unmute | gain N | pga N | clocks [off] |"
-           " out HZ [ms] | out off |\n\t       play FICHERO | rec MS | loop |"
-           " in [on|off]]\n\n", prog);
+           " out HZ [ms] | out off |\n\t       play FICHERO | music F [VOL] |"
+           " music stop | rec MS | loop | in [on|off]]\n\n", prog);
     printf("Description:\n");
     printf("\tCodec ES8311 status, with the values read back over I2C.\n");
     printf("\t  vol N     salida DAC al 0..100 %%\n");
@@ -73,6 +76,9 @@ static void usage(char *prog)
     printf("\t  out HZ MS el mismo tono durante MS milisegundos\n");
     printf("\t  out off   parar la salida ahora\n");
     printf("\t  play F    reproducir un WAV (o PCM crudo) por el altavoz\n");
+    printf("\t  music F [VOL]  MP3 en segundo plano al VOL %% (1..100)\n");
+    printf("\t  music stop      parar el MP3 que este sonando\n");
+    printf("\t  music           estado del MP3\n");
     printf("\t  rec MS    grabar MS milisegundos del micro a PSRAM\n");
     printf("\t  loop      reproducir lo ultimo grabado\n");
     printf("\t  in on     montar la captura y dejarla andando\n");
@@ -84,9 +90,9 @@ static void usage(char *prog)
     printf("el bucle del DMA sin costura; se imprime el que realmente suena.\n");
     printf("El %% de vol es lineal sobre el registro del DAC, y el registro es\n");
     printf("lineal en decibelios (0,5 dB/paso): 75 %% = 0 dB, 100 %% = +32 dB.\n");
-    printf("El audio por fichero va a 48 kHz y 16 bits; el mono se duplica a los\n");
-    printf("dos slots y los formatos con perdida (MP3, AAC, MP4) no se pueden:\n");
-    printf("hace falta un decodificador y aqui no entra ni un byte comprimido.\n");
+    printf("`play' es para WAV/PCM sin comprimir; `music' usa el decodificador\n");
+    printf("MP3 del kernel, que ya entrega 16 bits estereo a 48 kHz.  El mono se\n");
+    printf("duplica a los dos slots.  El reproductor es de un solo tema a la vez.\n");
 }
 
 /**
@@ -520,6 +526,25 @@ static uint32_t peak_of(uint32_t cur, const uint8_t *p, uint32_t nbytes)
     return cur;
 }
 
+/* Pico de una sola mitad del par estéreo: off 0 = izquierda, 2 = derecha. */
+static uint32_t peak_half(const uint8_t *p, uint32_t n, uint32_t off)
+{
+    uint32_t i;
+    uint32_t peak = 0U;
+
+    for (i = off; i + 1U < n; i += 4U)
+    {
+        int16_t s = (int16_t)((uint16_t)p[i] | ((uint16_t)p[i + 1U] << 8));
+        uint32_t a = (s < 0) ? (uint32_t)(-s) : (uint32_t)s;
+
+        if (a > peak)
+        {
+            peak = a;
+        }
+    }
+    return peak;
+}
+
 /**
  * @ingroup shell
  *
@@ -538,6 +563,8 @@ static shellcmd audio_rec(int audiofd, uint32_t ms)
 {
     uint32_t wanted = ms * AUDIO_BYTES_PER_MS;
     uint32_t peak = 0U;
+    uint32_t peakL = 0U;
+    uint32_t peakR = 0U;
     uint32_t slicePeak[REC_ENVELOPE];
     uint32_t sliceBytes;
     uint32_t silent = 0U;
@@ -575,6 +602,12 @@ static shellcmd audio_rec(int audiofd, uint32_t ms)
     {
         slicePeak[i] = 0U;
     }
+
+    /* Defaults practicos para que rec funcione sin comandos previos. */
+    control(audiofd, AUDIO_CTRL_MUTE, 0, 0);
+    control(audiofd, AUDIO_CTRL_VOLUME, 80, 0);
+    control(audiofd, AUDIO_CTRL_MIC_GAIN, 7, 0);
+    control(audiofd, AUDIO_CTRL_MIC_PGA, 10, 0);
 
     st = control(audiofd, AUDIO_CTRL_IN, 1, 0);
     if (SYSERR == st)
@@ -618,18 +651,42 @@ static shellcmd audio_rec(int audiofd, uint32_t ms)
             continue;
         }
 
-        /* El ES8311 es mono: vuelca la muestra solo en el slot izquierdo y deja
-         * el derecho a 0, y en esta placa el DAC reproduce el slot contrario del
-         * que saca el ADC.  Sin duplicar, `loop` y un WAV guardado salen mudos
-         * aunque la toma tenga senal (medido: L al 100 %, R todo ceros).  Se copia
-         * slot0 sobre slot1 trama a trama, igual que el patron del tono con los
-         * dos slots. */
+        /* El ES8311 es mono y el slot donde cae puede cambiar entre tomas.
+         * Se mide cada mitad antes de duplicar para verlo en consola. */
+        {
+            uint8_t *p = recPcm + recLen;
+            uint32_t pl = peak_half(p, (uint32_t)got, 0U);
+            uint32_t pr = peak_half(p, (uint32_t)got, 2U);
+
+            if (pl > peakL)
+            {
+                peakL = pl;
+            }
+            if (pr > peakR)
+            {
+                peakR = pr;
+            }
+        }
+
+        /* El ES8311 es mono: vuelca la muestra solo en un slot y deja el otro a
+         * 0.  Se copia la mitad de mayor amplitud a las dos, para no borrar la
+         * toma cuando el dato cae a la derecha. */
         {
             uint8_t *p = recPcm + recLen;
             uint32_t k;
 
             for (k = 0U; k + 3U < (uint32_t)got; k += 4U)
             {
+                int16_t l = (int16_t)((uint16_t)p[k] |
+                                      ((uint16_t)p[k + 1U] << 8));
+                int16_t r = (int16_t)((uint16_t)p[k + 2U] |
+                                      ((uint16_t)p[k + 3U] << 8));
+                int32_t la = (l < 0) ? -(int32_t)l : (int32_t)l;
+                int32_t ra = (r < 0) ? -(int32_t)r : (int32_t)r;
+                int16_t mono = (la >= ra) ? l : r;
+
+                p[k] = (uint8_t)((uint16_t)mono & 0xFFU);
+                p[k + 1U] = (uint8_t)((uint16_t)mono >> 8);
                 p[k + 2U] = p[k];
                 p[k + 3U] = p[k + 1U];
             }
@@ -660,20 +717,27 @@ static shellcmd audio_rec(int audiofd, uint32_t ms)
     }
 
     dropped = control(audiofd, AUDIO_CTRL_IN_DROP, 0, 0);
+    if (0U == peak)
+    {
+        printf("rec:      DEBUG estado captura en fallo:\n");
+        show_in_status(audiofd);
+        printf("rec:      out_stat=0x%08x out_cnt=%u gaps=%u\n",
+               (uint32_t)control(audiofd, AUDIO_CTRL_OUT_STAT, 0, 0),
+               (uint32_t)control(audiofd, AUDIO_CTRL_OUT_CNT, 0, 0),
+               (uint32_t)control(audiofd, AUDIO_CTRL_STREAM_GAPS, 0, 0));
+        es8311_dump_key_regs();
+    }
     (void)control(audiofd, AUDIO_CTRL_IN, 0, 0);
 
-    /* Los relojes los subio la propia captura (el RX es esclavo del TX).  Si
-     * no hay nada sonando no hace falta dejarlos: se apagan. */
-    st = control(audiofd, AUDIO_CTRL_OUT_STAT, 0, 0);
-    if (SYSERR != st && (st & AUDIO_OUT_ST_ON) == 0L)
-    {
-        (void)control(audiofd, AUDIO_CTRL_CLOCKS, 0, 0);
-    }
+    /* Mantener relojes: parar MCLK hace que el ES8311 pierda estado ADC. */
+    (void)control(audiofd, AUDIO_CTRL_OUT_STAT, 0, 0);
 
     printf("rec:      ");
     print_seconds(recLen);
     printf(" grabados, pico %u / 32767 (%u %%)\n", peak,
            (unsigned)(peak * 100U / 32767U));
+    printf("rec:      pico izq %u, der %u (%s)\n", peakL, peakR,
+           (peakL >= peakR) ? "slot IZQUIERDO" : "slot DERECHO");
     printf("rec:      envolvente, %u decimas de %u ms:",
            (unsigned)REC_ENVELOPE,
            (unsigned)(sliceBytes / AUDIO_BYTES_PER_MS));
@@ -767,6 +831,602 @@ static shellcmd audio_loop(int audiofd)
     (void)control(audiofd, AUDIO_CTRL_OUT_OFF, 0, 0);
     printf("loop:     %u tramas reproducidas, %u muestras por el I2S "
            "(esperadas %u), %u huecos\n", off / 4U, emitted, off / 2U, gaps);
+    return OK;
+}
+
+
+/* ---- autotest acustico -------------------------------------------------
+ * Reproducir una senal conocida y capturarla con el micro a la vez: si el
+ * altavoz suena, el micro la oye y el pico sube; si no, queda en el ruido de
+ * fondo.  Sirve para separar un fallo de captura de uno de reproduccion sin
+ * depender del oido.  Los dos buffers van por la ventana directa de PSRAM,
+ * igual que los del rec y el loop. */
+#define STEST_MS             1000U
+#define STEST_BYTES          (STEST_MS * AUDIO_BYTES_PER_MS)
+
+static uint8_t *stest_mic;
+static uint8_t *stest_src;
+
+static uint8_t *stest_alloc(uint8_t **slot)
+{
+    uint8_t *cached;
+
+    if (NULL == *slot)
+    {
+        cached = (uint8_t *)psram_malloc(STEST_BYTES + 4096U);
+        if (NULL == cached)
+        {
+            return NULL;
+        }
+        *slot = (uint8_t *)((uintptr_t)cached + REC_PCM_DIRECT);
+    }
+    return *slot;
+}
+
+/* Tono cuadrado de 1 kHz, 16 bits, en los dos slots. */
+static uint32_t stest_tone(uint32_t ms)
+{
+    uint32_t half = ES8311_SAMPLE_RATE_HZ / 2000U;
+    uint32_t frames = (ES8311_SAMPLE_RATE_HZ / 1000U) * ms;
+    uint32_t i;
+    int16_t *s;
+
+    if (NULL == stest_alloc(&stest_src))
+    {
+        return 0U;
+    }
+    if (frames * 4U > STEST_BYTES)
+    {
+        frames = STEST_BYTES / 4U;
+    }
+    s = (int16_t *)stest_src;
+    for (i = 0U; i < frames; i++)
+    {
+        int16_t v = (((i / half) & 1U) != 0U) ? (int16_t)16000
+                                              : (int16_t)-16000;
+
+        s[2U * i] = v;
+        s[2U * i + 1U] = v;
+    }
+    return frames * 4U;
+}
+
+/* Captura ms de micro con la salida ya en marcha y devuelve el pico. */
+static uint32_t stest_capture(int audiofd, uint32_t ms)
+{
+    uint32_t wanted = ms * AUDIO_BYTES_PER_MS;
+    uint32_t got_total = 0U;
+    uint32_t peak = 0U;
+    uint32_t silent = 0U;
+
+    if (NULL == stest_alloc(&stest_mic))
+    {
+        return 0U;
+    }
+    if (wanted > STEST_BYTES)
+    {
+        wanted = STEST_BYTES;
+    }
+    if (SYSERR == control(audiofd, AUDIO_CTRL_IN, 1, 0))
+    {
+        return 0U;
+    }
+    while (got_total < wanted)
+    {
+        uint32_t chunk = wanted - got_total;
+        int got;
+
+        if (chunk > AUDIO_REC_CHUNK_BYTES)
+        {
+            chunk = AUDIO_REC_CHUNK_BYTES;
+        }
+        got = (int)read(audiofd, stest_mic + got_total, chunk);
+        if (got < 0)
+        {
+            break;
+        }
+        if (0 == got)
+        {
+            if (++silent > AUDIO_REC_SILENT_LIMIT)
+            {
+                break;
+            }
+            sleep(2);
+            continue;
+        }
+        silent = 0U;
+        {
+            uint32_t p = peak_of(0U, stest_mic + got_total, (uint32_t)got);
+
+            if (p > peak)
+            {
+                peak = p;
+            }
+        }
+        got_total += (uint32_t)got;
+    }
+    (void)control(audiofd, AUDIO_CTRL_IN, 0, 0);
+    return peak;
+}
+
+static shellcmd audio_tonecap(int audiofd, uint32_t ms, uint32_t vol)
+{
+    long applied;
+    uint32_t peak;
+
+    control(audiofd, AUDIO_CTRL_VOLUME, (long)vol, 0);
+    control(audiofd, AUDIO_CTRL_MUTE, 0, 0);
+    control(audiofd, AUDIO_CTRL_MIC_GAIN, 7, 0);
+    control(audiofd, AUDIO_CTRL_MIC_PGA, 10, 0);
+
+    applied = control(audiofd, AUDIO_CTRL_OUT, 1000, 0);
+    if (SYSERR == applied)
+    {
+        fprintf(stderr, "tonecap: el tono no arranca\n");
+        return SYSERR;
+    }
+    sleep(60);
+    peak = stest_capture(audiofd, ms);
+    (void)control(audiofd, AUDIO_CTRL_OUT_OFF, 0, 0);
+    printf("tonecap: 1 kHz %u ms vol %u, pico micro %u (%u %%)\n",
+           ms, vol, peak, (unsigned)(peak * 100U / 32767U));
+    return OK;
+}
+
+static uint32_t stest_play_capture(int audiofd, const uint8_t *src,
+                                   uint32_t srcLen, uint32_t *written,
+                                   uint32_t *captured)
+{
+    uint32_t off = 0U;
+    uint32_t miclen = 0U;
+    uint32_t peak = 0U;
+    uint32_t silent = 0U;
+
+    *written = 0U;
+    *captured = 0U;
+
+    if (SYSERR == control(audiofd, AUDIO_CTRL_STREAM, 1, 0))
+    {
+        return 0U;
+    }
+    if (SYSERR == control(audiofd, AUDIO_CTRL_IN, 1, 0))
+    {
+        (void)control(audiofd, AUDIO_CTRL_STREAM, 0, 0);
+        return 0U;
+    }
+
+    while (off < srcLen || miclen < srcLen)
+    {
+        if (off < srcLen)
+        {
+            uint32_t n = srcLen - off;
+            int sent;
+
+            if (n > AUDIO_PLAY_OUT_BYTES)
+            {
+                n = AUDIO_PLAY_OUT_BYTES;
+            }
+            sent = (int)write(audiofd, (void *)(src + off), n);
+            if (sent > 0)
+            {
+                off += (uint32_t)sent;
+            }
+            else if (sent < 0)
+            {
+                break;
+            }
+        }
+        if (miclen < srcLen)
+        {
+            uint32_t chunk = srcLen - miclen;
+            int got;
+
+            if (chunk > AUDIO_REC_CHUNK_BYTES)
+            {
+                chunk = AUDIO_REC_CHUNK_BYTES;
+            }
+            got = (int)read(audiofd, stest_mic + miclen, chunk);
+            if (got > 0)
+            {
+                uint32_t p = peak_of(0U, stest_mic + miclen, (uint32_t)got);
+
+                if (p > peak)
+                {
+                    peak = p;
+                }
+                miclen += (uint32_t)got;
+                silent = 0U;
+            }
+            else if (0 == got)
+            {
+                if (++silent > AUDIO_REC_SILENT_LIMIT)
+                {
+                    break;
+                }
+                sleep(2);
+            }
+            else
+            {
+                break;
+            }
+        }
+    }
+
+    (void)control(audiofd, AUDIO_CTRL_STREAM_WAIT, 0, 0);
+    (void)control(audiofd, AUDIO_CTRL_IN, 0, 0);
+    (void)control(audiofd, AUDIO_CTRL_STREAM, 0, 0);
+
+    *written = off;
+    *captured = miclen;
+    return peak;
+}
+
+/* Igual que stest pero ANTES de cada play hace una captura completa y la
+ * cierra, que es exactamente la secuencia de p4demoTask: rec, stop, play. */
+static shellcmd audio_stestseq(int audiofd, uint32_t cycles)
+{
+    uint32_t ms = 1000U;
+    uint32_t srcLen;
+    uint32_t c;
+
+    srcLen = stest_tone(ms);
+    if (0U == srcLen || NULL == stest_alloc(&stest_mic))
+    {
+        fprintf(stderr, "stestseq: sin buffers\n");
+        return SYSERR;
+    }
+    control(audiofd, AUDIO_CTRL_VOLUME, 80, 0);
+    control(audiofd, AUDIO_CTRL_MUTE, 0, 0);
+    control(audiofd, AUDIO_CTRL_MIC_GAIN, 7, 0);
+    control(audiofd, AUDIO_CTRL_MIC_PGA, 10, 0);
+    printf("stestseq: %u ciclos rec+stop+play\n", cycles);
+
+    for (c = 0U; c < cycles; c++)
+    {
+        uint32_t w = 0U, cap = 0U;
+        uint32_t pre;
+        uint32_t peak;
+
+        pre = stest_capture(audiofd, ms);   /* fase de grabacion, se descarta */
+        peak = stest_play_capture(audiofd, stest_src, srcLen, &w, &cap);
+        printf("stestseq[%u]: rec_pico %u, play escrito %u micro %u, pico %u (%u %%)\n",
+               c, pre, w, cap, peak, (unsigned)(peak * 100U / 32767U));
+    }
+    return OK;
+}
+
+static shellcmd audio_stest(int audiofd, uint32_t cycles)
+{
+    uint32_t ms = 1000U;
+    uint32_t srcLen;
+    uint32_t c;
+
+    srcLen = stest_tone(ms);
+    if (0U == srcLen)
+    {
+        fprintf(stderr, "stest: sin buffer de PSRAM\n");
+        return SYSERR;
+    }
+    if (NULL == stest_alloc(&stest_mic))
+    {
+        fprintf(stderr, "stest: sin buffer de captura\n");
+        return SYSERR;
+    }
+
+    control(audiofd, AUDIO_CTRL_VOLUME, 80, 0);
+    control(audiofd, AUDIO_CTRL_MUTE, 0, 0);
+    control(audiofd, AUDIO_CTRL_MIC_GAIN, 7, 0);
+    control(audiofd, AUDIO_CTRL_MIC_PGA, 10, 0);
+
+    printf("stest: %u ciclos de %u ms por el STREAM\n", cycles, ms);
+
+    for (c = 0U; c < cycles; c++)
+    {
+        uint32_t off = 0U;
+        uint32_t miclen = 0U;
+        uint32_t peak = 0U;
+        uint32_t silent = 0U;
+
+        if (SYSERR == control(audiofd, AUDIO_CTRL_STREAM, 1, 0))
+        {
+            fprintf(stderr, "stest: el stream no arranca\n");
+            break;
+        }
+        if (SYSERR == control(audiofd, AUDIO_CTRL_IN, 1, 0))
+        {
+            (void)control(audiofd, AUDIO_CTRL_STREAM, 0, 0);
+            break;
+        }
+
+        while (off < srcLen || miclen < srcLen)
+        {
+            if (off < srcLen)
+            {
+                uint32_t n = srcLen - off;
+                int sent;
+
+                if (n > AUDIO_PLAY_OUT_BYTES)
+                {
+                    n = AUDIO_PLAY_OUT_BYTES;
+                }
+                sent = (int)write(audiofd, stest_src + off, n);
+                if (sent > 0)
+                {
+                    off += (uint32_t)sent;
+                }
+                else if (sent < 0)
+                {
+                    break;
+                }
+            }
+            if (miclen < srcLen)
+            {
+                uint32_t chunk = srcLen - miclen;
+                int got;
+
+                if (chunk > AUDIO_REC_CHUNK_BYTES)
+                {
+                    chunk = AUDIO_REC_CHUNK_BYTES;
+                }
+                got = (int)read(audiofd, stest_mic + miclen, chunk);
+                if (got > 0)
+                {
+                    uint32_t p = peak_of(0U, stest_mic + miclen,
+                                         (uint32_t)got);
+
+                    if (p > peak)
+                    {
+                        peak = p;
+                    }
+                    miclen += (uint32_t)got;
+                    silent = 0U;
+                }
+                else if (0 == got)
+                {
+                    if (++silent > AUDIO_REC_SILENT_LIMIT)
+                    {
+                        break;
+                    }
+                    sleep(2);
+                }
+                else
+                {
+                    break;
+                }
+            }
+        }
+
+        (void)control(audiofd, AUDIO_CTRL_STREAM_WAIT, 0, 0);
+        (void)control(audiofd, AUDIO_CTRL_IN, 0, 0);
+        (void)control(audiofd, AUDIO_CTRL_STREAM, 0, 0);
+
+        printf("stest[%u]: escrito %u, micro %u, pico %u (%u %%)\n",
+               c, off, miclen, peak, (unsigned)(peak * 100U / 32767U));
+    }
+    return OK;
+}
+
+
+/* ---- reproductor MP3 en segundo plano --------------------------------
+ *
+ * `audio music FICHERO [VOL]` crea una hebra que decodifica con el MP3 del
+ * kernel y va escribiendo en /dev/audio0; la shell vuelve al instante.  El
+ * decodificador del kernel entrega siempre estereo de 16 bits a 48 kHz, asi
+ * que aqui no hay que tocar el codec ni el I2S: es el mismo write() que usa
+ * `audio play`, pero alimentado por el MP3 en vez de por un WAV.
+ *
+ * Hay UN decodificador y UN altavoz: solo puede sonar un fichero a la vez.
+ * Arrancar otro para el anterior.  El decodificador usa la FPU, pero eso no
+ * es un problema: ctxsw (system/arch/riscv/ctxsw.S) guarda y restaura
+ * f0-f31/fcsr en cada cambio de contexto, asi que puede convivir con el resto
+ * de hebras aunque sea expropiado a mitad de calculo.
+ */
+#define MUSIC_FRAMES   2048
+
+static struct
+{
+    volatile int active;        /* la hebra esta viva                     */
+    volatile int stop;          /* se pide parar                          */
+    int vol;                    /* volumen 1..100 pedido al arrancar      */
+    tid_typ tid;
+    char path[FS_PATH_MAX];
+} music;
+
+/* Esperar a que la hebra del reproductor suelte el hardware. */
+static void music_wait_idle(void)
+{
+    int i;
+
+    for (i = 0; i < 400 && music.active; i++)
+    {
+        sleep(5);
+    }
+}
+
+static int music_thread(void)
+{
+    int fd;
+    short *pcm;
+    int n;
+
+    fd = getdev("/dev/audio0");
+    if (SYSERR == fd)
+    {
+        music.active = 0;
+        return SYSERR;
+    }
+
+    /* El volumen se pide antes de montar la salida: pipeline_launch lee el
+     * registro del codec y respeta el nivel ya puesto (salvo el 0, que trata
+     * como "sin pedir"). */
+    (void)control(fd, AUDIO_CTRL_VOLUME, (long)music.vol, 0);
+    (void)control(fd, AUDIO_CTRL_MUTE, 0, 0);
+
+    if (OK != mp3_abrir(music.path))
+    {
+        printf("music: no se puede abrir %s (no es un MP3 valido)\n",
+               music.path);
+        close(fd);
+        music.active = 0;
+        return SYSERR;
+    }
+
+    printf("music: %s  %d Hz  %d kbps  %u:%02u\n",
+           music.path, mp3_hz(), mp3_kbps(),
+           mp3_ms_total() / 60000U, (mp3_ms_total() / 1000U) % 60U);
+
+    if (SYSERR == control(fd, AUDIO_CTRL_STREAM, 1, 0))
+    {
+        printf("music: no se pudo montar la salida\n");
+        mp3_cerrar();
+        close(fd);
+        music.active = 0;
+        return SYSERR;
+    }
+
+    pcm = (short *)psram_malloc(MUSIC_FRAMES * 4);
+    if (NULL == pcm)
+    {
+        printf("music: sin memoria para el PCM\n");
+        (void)control(fd, AUDIO_CTRL_STREAM, 0, 0);
+        mp3_cerrar();
+        close(fd);
+        music.active = 0;
+        return SYSERR;
+    }
+
+    while (!music.stop)
+    {
+        int bytes;
+        uint8_t *p;
+
+        n = mp3_leer(pcm, MUSIC_FRAMES);
+        if (n <= 0)
+        {
+            break;
+        }
+
+        bytes = n * 4;
+        p = (uint8_t *)pcm;
+        while (bytes > 0 && !music.stop)
+        {
+            int sent = (int)write(fd, p, (uint)bytes);
+
+            if (sent < 0)
+            {
+                music.stop = 1;
+                break;
+            }
+            if (0 == sent)
+            {
+                sleep(2);
+                continue;
+            }
+            p += sent;
+            bytes -= sent;
+        }
+    }
+
+    /* Si termino sola, dejar que suene lo que queda en el anillo; si la
+     * pararon, cortar ya. */
+    if (!music.stop)
+    {
+        (void)control(fd, AUDIO_CTRL_STREAM_WAIT, 0, 0);
+    }
+    (void)control(fd, AUDIO_CTRL_STREAM, 0, 0);
+    mp3_cerrar();
+    psram_free(pcm);
+    close(fd);
+
+    music.active = 0;
+    printf("music: fin\n");
+    return OK;
+}
+
+static shellcmd audio_music(int nargs, char *args[])
+{
+    int vol = 80;
+
+    /* audio music  -> estado */
+    if (2 == nargs)
+    {
+        if (music.active)
+        {
+            unsigned pos = mp3_ms_actual();
+            unsigned tot = mp3_ms_total();
+
+            printf("music: sonando %s  %u:%02u / %u:%02u  %d %%\n",
+                   music.path, pos / 60000U, (pos / 1000U) % 60U,
+                   tot / 60000U, (tot / 1000U) % 60U, music.vol);
+        }
+        else
+        {
+            printf("music: parado\n");
+        }
+        return OK;
+    }
+
+    /* audio music stop -> parar */
+    if (3 == nargs && 0 == strcmp(args[2], "stop"))
+    {
+        if (!music.active)
+        {
+            printf("music: ya estaba parado\n");
+            return OK;
+        }
+        music.stop = 1;
+        music_wait_idle();
+        printf("music: parado\n");
+        return OK;
+    }
+
+    if (!fs_mounted())
+    {
+        fprintf(stderr, "music: no hay tarjeta montada\n");
+        return SYSERR;
+    }
+
+    /* Si ya suena otra, se baja antes de robar el hardware. */
+    if (music.active)
+    {
+        music.stop = 1;
+        music_wait_idle();
+    }
+
+    if (!fs_resolve(args[2], music.path, sizeof(music.path)))
+    {
+        fprintf(stderr, "music: %s no cabe en una ruta\n", args[2]);
+        return SYSERR;
+    }
+
+    if (4 == nargs)
+    {
+        vol = atoi(args[3]);
+        if (vol < 1)
+        {
+            vol = 1;
+        }
+        if (vol > 100)
+        {
+            vol = 100;
+        }
+    }
+
+    music.stop = 0;
+    music.vol = vol;
+    music.active = 1;
+    music.tid = create((void *)music_thread, 32768, SHELL_CMDPRIO,
+                       "music", 0);
+    if (SYSERR == music.tid)
+    {
+        music.active = 0;
+        fprintf(stderr, "music: no se pudo crear la hebra\n");
+        return SYSERR;
+    }
+
+    printf("music: %s al %d %% en segundo plano ('audio music stop')\n",
+           music.path, vol);
+    ready(music.tid, RESCHED_YES);
     return OK;
 }
 
@@ -986,6 +1646,34 @@ shellcmd xsh_audio(int nargs, char *args[])
         return rc;
     }
 
+    if (nargs >= 2 && nargs <= 4 && 0 == strcmp(args[1], "tonecap"))
+    {
+        uint32_t ms = (nargs >= 3) ? (uint32_t)atoi(args[2]) : 800U;
+        uint32_t vol = (4 == nargs) ? (uint32_t)atoi(args[3]) : 80U;
+        shellcmd rc = audio_tonecap(audiofd, ms, vol);
+
+        close(audiofd);
+        return rc;
+    }
+
+    if ((2 == nargs || 3 == nargs) && 0 == strcmp(args[1], "stest"))
+    {
+        uint32_t cyc = (3 == nargs) ? (uint32_t)atoi(args[2]) : 5U;
+        shellcmd rc = audio_stest(audiofd, cyc);
+
+        close(audiofd);
+        return rc;
+    }
+
+    if ((2 == nargs || 3 == nargs) && 0 == strcmp(args[1], "stestseq"))
+    {
+        uint32_t cyc = (3 == nargs) ? (uint32_t)atoi(args[2]) : 5U;
+        shellcmd rc = audio_stestseq(audiofd, cyc);
+
+        close(audiofd);
+        return rc;
+    }
+
     if (nargs >= 2 && nargs <= 3 && 0 == strcmp(args[1], "in"))
     {
         int rc = OK;
@@ -1048,6 +1736,26 @@ shellcmd xsh_audio(int nargs, char *args[])
         printf("LRCK:   %u Hz esperada\n", ES8311_SAMPLE_RATE_HZ);
         close(audiofd);
         return OK;
+    }
+
+    if (2 == nargs && 0 == strcmp(args[1], "bck"))
+    {
+        uint32_t now = i2s_bclk_measure(50000);
+
+        printf("bck:      %u Hz medido sin arrancar relojes (cuenta %u)\n",
+               now, i2s_bck_count());
+        close(audiofd);
+        return OK;
+    }
+
+    /* Reproductor MP3 no bloqueante: crea su propia hebra y suelta el
+     * descriptor de la shell antes de volver. */
+    if (nargs >= 2 && 0 == strcmp(args[1], "music"))
+    {
+        shellcmd rc = audio_music(nargs, args);
+
+        close(audiofd);
+        return rc;
     }
 
     if (2 == nargs)
@@ -1160,7 +1868,7 @@ shellcmd xsh_audio(int nargs, char *args[])
     print_db10((int)control(audiofd, AUDIO_CTRL_GET_VOLUME_DB, 0, 0));
     printf("\n");
     printf("salida i2c: %s\n", mute ? "muteada" : "activa");
-    printf("relojes:  %s\n", i2s_clocks_running() ? "corriendo" : "parados");
+    printf("relojes:  %s (tx_conf=0x%08x state=0x%08x)\n", i2s_clocks_running() ? "corriendo" : "parados", i2s_debug_tx_conf(), i2s_debug_state());
     show_out_status(audiofd);
     show_in_status(audiofd);
     close(audiofd);

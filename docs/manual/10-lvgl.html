@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>X — Manual de LVGL en Xinu-P4.2 | Aprender a crear pantallas</title>
+<title>X — Manual de LVGL en Xinu ESP32-P4 | Aprender a crear pantallas</title>
 <style>
 :root{--paper:#f4ecd8;--paper2:#efe4c8;--ink:#2b2118;--muted:#6b5a46;--rule:#c4b08a;--accent:#7a3e1d;--accent2:#1f4e5f;--stamp:#8b2e2e;--hi:#fff8e6;--mono:"Courier New",Courier,ui-monospace,monospace;--serif:Georgia,"Times New Roman",Times,serif}
 *{box-sizing:border-box}html{background:#d8ccb4}
@@ -31,7 +31,7 @@ th{background:var(--paper2);font:700 12px var(--mono);text-transform:uppercase;c
 <div class="mast"><a href="../index.html">← Índice</a><h1>Capítulo X — Manual de LVGL (aprender a usar y crear pantallas)</h1></div>
 <main>
 
-<div class="note"><b>Propósito.</b> Este capítulo es un manual práctico para aprender a usar LVGL v8 <em>dentro de Xinu-P4.2</em>: cómo está integrado, qué reglas seguir, cómo crear objetos y pantallas, cómo manejar eventos, qué estructura de datos usar en una app ELF, y ejemplos completos. Todo lo aquí descrito corresponde al port real (<code>device/lvgl/</code>, <code>examples/p4-elfsdk/apps/lib/gestos.*</code>, apps en <code>/apps/</code>).</div>
+<div class="note"><b>Propósito.</b> Este capítulo es un manual práctico para aprender a usar LVGL v8 <em>dentro de Xinu ESP32-P4</em>: cómo está integrado, qué reglas seguir, cómo crear objetos y pantallas, cómo manejar eventos, qué estructura de datos usar en una app ELF, y ejemplos completos. Todo lo aquí descrito corresponde al port real (<code>device/lvgl/</code>, <code>examples/p4-elfsdk/apps/lib/gestos.*</code>, apps en <code>/apps/</code>).</div>
 
 <h2>1. Cómo está integrado LVGL en este sistema</h2>
 <h3>1.1 Componentes</h3>

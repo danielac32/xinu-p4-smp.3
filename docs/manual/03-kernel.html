@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>III — El Kernel (corazón del sistema) | Manual Xinu-P4.2</title>
+<title>III — El Kernel (corazón del sistema) | Manual Xinu ESP32-P4</title>
 <style>
 :root{--paper:#f4ecd8;--paper2:#efe4c8;--ink:#2b2118;--muted:#6b5a46;--rule:#c4b08a;--accent:#7a3e1d;--accent2:#1f4e5f;--stamp:#8b2e2e;--hi:#fff8e6;--mono:"Courier New",Courier,ui-monospace,monospace;--serif:Georgia,"Times New Roman",Times,serif}
 *{box-sizing:border-box}html{background:#d8ccb4}
@@ -68,7 +68,7 @@ th{background:var(--paper2);font:700 12px var(--mono);text-transform:uppercase;c
 
 <h3><span class="file">system/main.c</span></h3>
 <span class="sig">thread main(void)</span>
-<p><b>Funcionamiento.</b> Primer hilo de usuario del sistema (creado por <code>nulluser</code>). Arranca servicios/tareas del sistema (p. ej. <code>netBootTask</code>, y el launcher <code>/apps/launcher/app.elf</code> en su propia hebra, según configuración del port) y permanece vivo o cede según el diseño. <b>Restricción crítica:</b> <u>no tocar <code>p4demoTask</code></u> (demo LVGL permanente de la placa).</p>
+<p><b>Funcionamiento.</b> Primer hilo de usuario del sistema (creado por <code>nulluser</code>). Arranca servicios/tareas del sistema (p. ej. <code>netBootTask</code>, y el launcher <code>/apps/launcher/app.elf</code> en su propia hebra, según configuración del port) y permanece vivo o cede según el diseño. <b>Restricción crítica:</b> <u>no tocar <code>p4demoTask</code> ni <code>ui-dash</code></u> sin coordinación: son los paneles que se adueñan de la pantalla (el activo es <code>ui-dash</code>, arrancado por <code>/boot.bc</code>).</p>
 <p><b>Quién lo llama.</b> El planificador, tras <code>ready(..., RESCHED_YES)</code> en <code>nulluser</code>.</p>
 
 <h3><span class="file">loader/platforms/esp32p4/start.S</span> y <code>system/arch/riscv/trap.c</code></h3>
@@ -204,7 +204,7 @@ th{background:var(--paper2);font:700 12px var(--mono);text-transform:uppercase;c
 </table>
 
 <div class="note">
-<b>Lectura recomendada del código.</b> Empieza por <code>initialize.c</code> → <code>create.c</code> → <code>resched.c</code>+<code>ctxsw.S</code>/<code>setupStack.c</code> → <code>wait.c</code>/<code>signal.c</code> → <code>lock.c</code>/<code>unlock.c</code> → <code>kill.c</code> → <code>clkhandler.c</code> → <code>memget/memfree</code> → <code>open.c</code> → <code>elfload.c</code>/<code>exports.c</code>. Es el esqueleto completo del corazón de Xinu-P4.2.
+<b>Lectura recomendada del código.</b> Empieza por <code>initialize.c</code> → <code>create.c</code> → <code>resched.c</code>+<code>ctxsw.S</code>/<code>setupStack.c</code> → <code>wait.c</code>/<code>signal.c</code> → <code>lock.c</code>/<code>unlock.c</code> → <code>kill.c</code> → <code>clkhandler.c</code> → <code>memget/memfree</code> → <code>open.c</code> → <code>elfload.c</code>/<code>exports.c</code>. Es el esqueleto completo del corazón de Xinu ESP32-P4.
 </div>
 
 </main>

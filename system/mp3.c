@@ -20,12 +20,13 @@
  *     tiene dos salidas de audio y el diseno del reproductor es de un tema a la
  *     vez; documentarlo es mas honesto que fingir una API concurrente.
  *
- * AVISO DE COMA FLOTANTE: minimp3 calcula en float.  Es la unica parte del
- * kernel que lo hace.  El cambio de contexto de Xinu no salva los registros
- * f0-f31, asi que esto solo es seguro mientras UN hilo use el decodificador:
- * el de la app que reproduce.  El resto del kernel (LVGL, red, FAT) es entero
- * y no toca la FPU.  Queda escrito aqui porque es la excepcion a la regla del
- * arbol, y no debe crecer.
+ * COMA FLOTANTE: minimp3 calcula en float.  Es la unica parte del kernel que
+ * lo hace, pero el cambio de contexto la cubre: system/arch/riscv/ctxsw.S
+ * guarda y restaura f0-f31 y fcsr en cada cambio, igual que los enteros, asi
+ * que minimp3 puede ser expropiado sin corromper el calculo.  Lo que sigue
+ * vigente es el punto anterior: hay UN decodificador global y no es
+ * reentrante, asi que solo un hilo puede estar dentro de mp3_abrir/mp3_leer a
+ * la vez (el reproductor del kernel o una app ELF, no ambos).
  */
 /* Embedded Xinu, Copyright (C) 2026.  All rights reserved. */
 
@@ -351,9 +352,9 @@ int mp3_leer(short *dst, int frames)
         if (pcm_pos >= pcm_frames)
         {
             int n;
-            /* Solo se bloquea el FS durante la lectura/decodificacion del
-             * fichero; el remuestreo de salida no toca el FS (evita entrecortes
-             * cuando otra hebra, p. ej. elf_run, lee la SD). */
+            /* No hace falta fs_lock() aqui: el candado ya lo tiene FATFS
+             * (fatLibLock/fatLibUnlock), asi que añadir fs_lock() seria un
+             * doble candado. El FS queda serializado por la libreria FAT. */
             
             n = decodificar();
             

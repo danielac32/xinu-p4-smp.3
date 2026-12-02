@@ -1,10 +1,13 @@
 # SMP real en Xinu-P4: análisis de factibilidad y diseño
 
-Documento de diseño y evaluación. **Nada de esto está implementado ni parcheado.**
-La placa estaba desconectada al hacer este análisis; todo lo marcado como
-"medido/verificado" lo está en `docs/port-esp32p4/01-memoria-nucleos.md` o en el
-código. Lo marcado como **por verificar** requiere la placa y va en la Fase 0.
-La decisión de implementarlo es del dueño (ver §11).
+> **Estado 2026-12-02: implementado.** Este documento conserva el análisis de
+> factibilidad y el plan originales. El SMP real ya está en el árbol y validado
+> (`smp status`, `smp stress`); el estado corriente está en `AGENTS.md` §4 y en
+> [01-memoria-nucleos.md](01-memoria-nucleos.md) §5.1. Lo que aquí se marca como
+> "propuesta", "por verificar" o "nada implementado" es **histórico**.
+
+Documento de diseño y evaluación **original (2026-11-04)**. Se conserva como
+análisis; no lo uses como estado actual.
 
 ---
 
