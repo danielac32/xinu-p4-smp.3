@@ -17,9 +17,11 @@ def inc(nombre, n):
 
 _thread.start_new_thread(inc, ("A", 100))
 _thread.start_new_thread(inc, ("B", 100))
-for _ in range(60):
+for _ in range(200):
     time.sleep_ms(50)
     lock.acquire(); v = valor; lock.release()
     if v >= 200:
         break
+time.sleep_ms(200)
+lock.acquire(); v = valor; lock.release()
 print("final", v)

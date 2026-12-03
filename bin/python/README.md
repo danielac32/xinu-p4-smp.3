@@ -117,6 +117,56 @@ La lógica pesada está en C (`tools/micropython/ports/xinu/modxinu_audio.c`), n
 - **`fl_fopen("wb")` de esta FatFs no trunca** un archivo existente. Antes de grabar se hace `fl_remove(path)` o truncado explícito.
 - Los scripts MicroPython se ejecutan en la placa (`xsh$ python ...`), no con `/home/daniel/esp-idf-py/bin/python`, que es el Python del host.
 
+## Esqueletos HTTP (MicroPython en placa)
+
+Servidores HTTP funcionales en `bin/python/examples/net/`:
+
+| Script | Puerto def. | Qué sirve | Prueba |
+|---|---:|---|---|
+| `http_one.py` | 8080 | Respuesta texto plano, una conexión y sale | `curl http://<ip>:8080/` |
+| `http_static.py` | 8080 | Página HTML en memoria, loop | `curl http://<ip>:8080/` |
+| `http_routes.py` | 8081 | Rutas HTML + JSON (`/`, `/api/status`, `/api/hello`) | `curl http://<ip>:8081/api/status` |
+| `http_files.py` | 8082 | Archivos estáticos desde SD (`ROOT`, def. `/music`) | `curl http://<ip>:8082/mi_voz.raw` |
+| `http_server_demo.py` | 8080 | Archivos desde `/music`, con `_thread` por conexión | `curl http://<ip>:8080/index.html` |
+
+Ejecutar en la placa:
+
+```sh
+python /usr/share/python/examples/net/http_static.py 8080
+python /usr/share/python/examples/net/http_routes.py 8081
+python /usr/share/python/examples/net/http_files.py 8082 /music
+```
+
+Notas:
+- Estos ejemplos son esqueletos: sin auth, sin hardening completo, sin parsing HTTP completo.
+- `socket.SOL_SOCKET/SO_REUSEADDR` no siempre está disponible en este port; los esqueletos lo manejan con `try/except`.
+- El `httpd` del sistema ya usa puerto 80; usar 8080+ para los ejemplos Python.
+
+## Verificación de ejemplos no-audio (en placa)
+
+Probados con `python /usr/share/python/examples/...` en `xsh$`:
+
+| Ejemplo | Resultado |
+|---|---|
+| `imports/imports_demo.py` | OK |
+| `platform/platform_demo.py` | OK |
+| `pathlib/pathlib_join_demo.py` | OK |
+| `system/system_demo.py` | OK |
+| `device/device_demo.py` | OK |
+| `shutil/shutil_demo.py` | OK |
+| `classes/use_class_demo.py` | OK |
+| `system/compile_exec_demo.py` | OK |
+| `wifi/wifi_demo.py` | OK |
+| `net/socket_demo.py` | OK (UDP bind) |
+| `threads/thread_basic.py` | OK |
+| `threads/thread_demo.py` | OK |
+| `threads/thread_lock.py` | **FALLA**: trap `mcause=0x38000001 mepc=0 ra=0` (salto a NULL), reinicia/crashea dispositivo; requiere depuración |
+| `net/http_one.py` | OK |
+| `net/http_static.py` | OK |
+| `net/http_routes.py` | OK |
+| `net/http_files.py` | OK (200 en `/mi_voz.raw`) |
+| `system/boot_proposal.py` | No ejecutar: propuesta, requiere cambios de boot en kernel |
+
 ## Tests y probes
 
 - Tests: `bin/python/tests/`.
